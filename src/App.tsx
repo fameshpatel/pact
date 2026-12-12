@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BellRing, Cloud, Pause, Play, ShieldCheck, Square, Timer, X } from 'lucide-react';
+import { BellRing, Cloud, HelpCircle, Pause, Play, ShieldCheck, Square, Timer, X } from 'lucide-react';
 import {
   db,
   ensureUserProfile,
@@ -16,6 +16,7 @@ import { HabitModal } from './components/HabitModal';
 import { WagerModal } from './components/WagerModal';
 import { SyncModal } from './components/SyncModal';
 import { AuthModal } from './components/AuthModal';
+import { TutorialModal } from './components/TutorialModal';
 import { p2pManager } from './sync/p2p';
 import { applyIncomingSyncPayload, decodeSyncInput } from './sync/delta';
 import { getWagerCheckpoints } from './utils/wagerCheckpoints';
@@ -42,6 +43,13 @@ export const App: React.FC = () => {
     partnerId?: string;
   }>({ open: false });
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
+    try {
+      return !localStorage.getItem('pact_tutorial_seen_v1');
+    } catch {
+      return false;
+    }
+  });
   const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
   const [nudges, setNudges] = useState<IncomingNudge[]>([]);
   const [checkpointAlert, setCheckpointAlert] = useState<{
@@ -277,21 +285,32 @@ export const App: React.FC = () => {
               Local-First
             </span>
           </div>
-          {isSupabaseConfigured() ? (
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setAuthModalOpen(true)}
-              className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] text-cyan-300 hover:bg-white/[0.08]"
+              onClick={() => setTutorialOpen(true)}
+              className="rounded-full border border-white/[0.08] bg-white/[0.04] p-1.5 text-slate-400 hover:text-white"
+              aria-label="Open tutorial"
+              title="How to use Pact"
             >
-              <Cloud className="h-3.5 w-3.5" />
-              {cloudUser ? 'Cloud Synced' : 'Sign In'}
+              <HelpCircle className="h-3.5 w-3.5" />
             </button>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400/90">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Zero-Server
-            </span>
-          )}
+            {isSupabaseConfigured() ? (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] text-cyan-300 hover:bg-white/[0.08]"
+              >
+                <Cloud className="h-3.5 w-3.5" />
+                {cloudUser ? 'Cloud Synced' : 'Sign In'}
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400/90">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Zero-Server
+              </span>
+            )}
+          </div>
         </header>
 
         {/* Global Floating Timer Pill */}
@@ -521,6 +540,19 @@ export const App: React.FC = () => {
             window.setTimeout(() => setBanner(null), 3500);
           }}
           onClose={() => setAuthModalOpen(false)}
+        />
+      )}
+
+      {tutorialOpen && (
+        <TutorialModal
+          onClose={() => {
+            try {
+              localStorage.setItem('pact_tutorial_seen_v1', '1');
+            } catch {
+              // ignore storage error
+            }
+            setTutorialOpen(false);
+          }}
         />
       )}
     </div>
