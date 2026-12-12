@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 // Paste your Supabase Project URL and Anon Key below (Project Settings -> API)
-export const SUPABASE_URL = 'https://wkriynxnpfrldkeqbdac.supabase.co/rest/v1/';
+export const SUPABASE_URL = 'https://wkriynxnpfrldkeqbdac.supabase.co';
 export const SUPABASE_ANON_KEY = 'sb_publishable_2suc1MbIeIJPiJkfQHQGQA_DgZAvrWR';
 
 let client: SupabaseClient | null = null;
