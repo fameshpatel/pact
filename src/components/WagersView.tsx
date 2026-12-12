@@ -102,19 +102,26 @@ export const WagersView: React.FC<WagersViewProps> = ({
 
   const handleConfirmDeleteWager = async (saveLogsToPrivate: boolean) => {
     if (!confirmDeleteWager) return;
-    const transferred = await deleteWagerEverywhere(confirmDeleteWager.id, {
-      saveLogsToPrivate,
-      localUserId: profile.id,
-    });
-    setConfirmDeleteWager(null);
-    if (transferred > 0) {
+    try {
+      const transferred = await deleteWagerEverywhere(confirmDeleteWager.id, {
+        saveLogsToPrivate,
+        localUserId: profile.id,
+      });
+      setConfirmDeleteWager(null);
+      if (transferred > 0) {
+        setStatusToast(
+          `Wager deleted & ${transferred} log${transferred === 1 ? '' : 's'} saved to a private habit.`
+        );
+      } else {
+        setStatusToast('Wager deleted (recoverable in Squad → Recently Deleted).');
+      }
+    } catch (err) {
+      setConfirmDeleteWager(null);
       setStatusToast(
-        `Wager deleted & ${transferred} log${transferred === 1 ? '' : 's'} saved to a private habit.`
+        err instanceof Error ? err.message : 'Could not delete wager from cloud.'
       );
-    } else {
-      setStatusToast('Wager deleted (recoverable in Squad → Recently Deleted).');
     }
-    window.setTimeout(() => setStatusToast(null), 3500);
+    window.setTimeout(() => setStatusToast(null), 4000);
   };
 
   return (

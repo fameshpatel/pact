@@ -431,13 +431,13 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 key={habit.id}
                 className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-4 transition hover:border-white/[0.14]"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/[0.08] bg-[#0B0F17] text-xl">
                       {habit.icon}
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <h3 className="truncate text-sm font-semibold text-white">
                           {habit.name}
                         </h3>
@@ -462,57 +462,96 @@ export const TodayView: React.FC<TodayViewProps> = ({
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-400">
+                      <p className="mt-0.5 truncate text-xs text-slate-400">
                         Goal: {habit.weeklyGoal}x / week
                         {habit.geofence ? ` · ${habit.geofence.name}` : ''}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onToggleTimer?.(habit)}
-                      aria-label={`Timer for ${habit.name}`}
-                      className={`inline-flex items-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-mono transition active:scale-95 ${
-                        activeTimer?.habitId === habit.id
-                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
-                          : 'border-white/[0.08] bg-[#0B0F17] text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      {activeTimer?.habitId === habit.id ? (
-                        <>
-                          {activeTimer.startedAt ? (
-                            <Pause className="h-3 w-3" />
-                          ) : (
-                            <Play className="h-3 w-3" />
-                          )}
-                          {timerDisplay}
-                        </>
-                      ) : (
-                        <Play className="h-3.5 w-3.5" />
-                      )}
-                    </button>
+                  <button
+                    type="button"
+                    disabled={
+                      isLocked ||
+                      checkingId === habit.id ||
+                      Boolean(habit.requirePhoto && !pendingPhotos[habit.id])
+                    }
+                    onClick={() => handleCheckIn(habit)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition active:scale-95 ${
+                      isLocked || (habit.requirePhoto && !pendingPhotos[habit.id])
+                        ? 'cursor-not-allowed border border-white/[0.06] bg-slate-800/70 text-slate-500'
+                        : isCheckedToday
+                        ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                        : 'bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-md shadow-emerald-500/15'
+                    }`}
+                  >
+                    {checkingId === habit.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : isLocked ? (
+                      <Lock className="h-3.5 w-3.5" />
+                    ) : (
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                    )}
+                    {isLocked
+                      ? 'Locked'
+                      : habit.requirePhoto && !pendingPhotos[habit.id]
+                      ? 'Photo Req'
+                      : isCheckedToday
+                      ? '+1 Log'
+                      : 'Check In'}
+                  </button>
+                </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenPhotoPicker(habit.id)}
-                      aria-label={`Add photo proof for ${habit.name}`}
-                      className={`rounded-xl border p-2 transition active:scale-95 ${
-                        pendingPhotos[habit.id]
-                          ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300'
-                          : 'border-white/[0.08] bg-[#0B0F17] text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <Camera className="h-4 w-4" />
-                    </button>
+                {/* Secondary Action Row (No Overlap on Mobile) */}
+                <div className="mt-2.5 flex items-center gap-1.5 border-t border-white/[0.05] pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onToggleTimer?.(habit)}
+                    aria-label={`Timer for ${habit.name}`}
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-mono transition active:scale-95 ${
+                      activeTimer?.habitId === habit.id
+                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
+                        : 'border-white/[0.08] bg-[#0B0F17] text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {activeTimer?.habitId === habit.id ? (
+                      <>
+                        {activeTimer.startedAt ? (
+                          <Pause className="h-3 w-3" />
+                        ) : (
+                          <Play className="h-3 w-3" />
+                        )}
+                        {timerDisplay}
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3 w-3" />
+                        <span>Timer</span>
+                      </>
+                    )}
+                  </button>
 
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPhotoPicker(habit.id)}
+                    aria-label={`Add photo proof for ${habit.name}`}
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] transition active:scale-95 ${
+                      pendingPhotos[habit.id]
+                        ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300'
+                        : 'border-white/[0.08] bg-[#0B0F17] text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    <span>Photo</span>
+                  </button>
+
+                  <div className="ml-auto flex items-center gap-1.5">
                     {onEditHabit && (
                       <button
                         type="button"
                         onClick={() => onEditHabit(habit)}
                         aria-label={`Edit ${habit.name}`}
-                        className="rounded-xl border border-white/[0.08] bg-[#0B0F17] p-2 text-slate-400 hover:text-white transition active:scale-95"
+                        className="rounded-xl border border-white/[0.08] bg-[#0B0F17] p-1.5 text-slate-400 hover:text-white transition active:scale-95"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </button>
@@ -522,41 +561,9 @@ export const TodayView: React.FC<TodayViewProps> = ({
                       type="button"
                       onClick={() => setConfirmDeleteHabit(habit)}
                       aria-label={`Delete ${habit.name}`}
-                      className="rounded-xl border border-white/[0.08] bg-[#0B0F17] p-2 text-slate-500 hover:text-rose-400 transition active:scale-95"
+                      className="rounded-xl border border-white/[0.08] bg-[#0B0F17] p-1.5 text-slate-500 hover:text-rose-400 transition active:scale-95"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={
-                        isLocked ||
-                        checkingId === habit.id ||
-                        Boolean(habit.requirePhoto && !pendingPhotos[habit.id])
-                      }
-                      onClick={() => handleCheckIn(habit)}
-                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition active:scale-95 ${
-                        isLocked || (habit.requirePhoto && !pendingPhotos[habit.id])
-                          ? 'cursor-not-allowed border border-white/[0.06] bg-slate-800/70 text-slate-500'
-                          : isCheckedToday
-                          ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                          : 'bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-md shadow-emerald-500/15'
-                      }`}
-                    >
-                      {checkingId === habit.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : isLocked ? (
-                        <Lock className="h-3.5 w-3.5" />
-                      ) : (
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                      )}
-                      {isLocked
-                        ? 'Locked'
-                        : habit.requirePhoto && !pendingPhotos[habit.id]
-                        ? 'Photo Req'
-                        : isCheckedToday
-                        ? '+1 Log'
-                        : 'Check In'}
                     </button>
                   </div>
                 </div>

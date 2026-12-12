@@ -58,6 +58,25 @@ export async function updateUserProfile(
 
 const DELETED_HABITS_KEY = 'pact_deleted_habits_v1';
 const DELETED_WAGERS_KEY = 'pact_deleted_wagers_v1';
+const DELETED_WAGER_IDS_KEY = 'pact_deleted_wager_ids_v1';
+
+export function getDeletedWagerIds(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(DELETED_WAGER_IDS_KEY) || '[]') as string[];
+  } catch {
+    return [];
+  }
+}
+
+export function addDeletedWagerId(id: string) {
+  const next = Array.from(new Set([id, ...getDeletedWagerIds()])).slice(0, 100);
+  localStorage.setItem(DELETED_WAGER_IDS_KEY, JSON.stringify(next));
+}
+
+export function removeDeletedWagerId(id: string) {
+  const next = getDeletedWagerIds().filter((x) => x !== id);
+  localStorage.setItem(DELETED_WAGER_IDS_KEY, JSON.stringify(next));
+}
 
 export function getDeletedHabits(): Habit[] {
   try {
@@ -197,13 +216,16 @@ export async function deleteWagerEverywhere(
     localStorage.setItem(DELETED_WAGERS_KEY, JSON.stringify(list));
   }
 
+  addDeletedWagerId(wagerId);
   await db.wagers.delete(wagerId);
   const supabase = getSupabaseClient();
   if (supabase) {
-    try {
-      await supabase.from('pact_wagers').delete().eq('id', wagerId);
-    } catch {
-      // Ignore offline delete error
+    const { error } = await supabase
+      .from('pact_wagers')
+      .delete()
+      .eq('id', wagerId);
+    if (error) {
+      throw new Error(`Cloud delete failed: ${error.message}`);
     }
   }
   return transferred;
@@ -213,6 +235,7 @@ export async function restoreDeletedWager(wagerId: string): Promise<Wager | null
   const list = getDeletedWagers();
   const target = list.find((w) => w.id === wagerId);
   if (!target) return null;
+  removeDeletedWagerId(wagerId);
   await db.wagers.put(target);
   localStorage.setItem(
     DELETED_WAGERS_KEY,

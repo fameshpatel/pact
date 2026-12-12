@@ -1,4 +1,9 @@
-import { computeLocalWagerCount, db, ensureUserProfile } from '../db/database';
+import {
+  computeLocalWagerCount,
+  db,
+  ensureUserProfile,
+  getDeletedWagerIds,
+} from '../db/database';
 import type { CheckIn, Habit, Partner, PartnerHabitSummary, Wager } from '../types';
 import { addDays, calculateStreak, toDateKey } from '../utils/dates';
 import { getSupabaseClient } from './supabaseConfig';
@@ -166,8 +171,11 @@ export async function pushAllToCloud(userId: string): Promise<void> {
     );
   }
 
+  const deletedWagerSet = new Set(getDeletedWagerIds());
   const myWagers = wagers.filter(
-    (w) => w.challengerId === userId || w.opponentId === userId
+    (w) =>
+      !deletedWagerSet.has(w.id) &&
+      (w.challengerId === userId || w.opponentId === userId)
   );
   if (myWagers.length > 0) {
     const updatedWagers = await Promise.all(
@@ -240,7 +248,10 @@ export async function pullFromCloud(userId: string): Promise<void> {
     .select('data')
     .or(`challenger_id.eq.${userId},opponent_id.eq.${userId}`);
   if (!wagerErr && wagerRows) {
-    const cloudWagers = wagerRows.map((r) => r.data as Wager);
+    const deletedSet = new Set(getDeletedWagerIds());
+    const cloudWagers = (wagerRows.map((r) => r.data as Wager)).filter(
+      (w) => !deletedSet.has(w.id)
+    );
     const cloudIds = new Set(cloudWagers.map((w) => w.id));
     if (cloudWagers.length > 0) {
       await db.wagers.bulkPut(cloudWagers);

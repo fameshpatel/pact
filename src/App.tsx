@@ -117,8 +117,8 @@ export const App: React.FC = () => {
     const uid = overrideUserId ?? cloudUser?.id;
     if (uid) {
       try {
-        await pushAllToCloud(uid);
         await pullFromCloud(uid);
+        await pushAllToCloud(uid);
         const incoming = await getIncomingNudges(uid);
         setNudges(incoming);
       } catch {
@@ -245,6 +245,9 @@ export const App: React.FC = () => {
 
   const handleSaveWager = async (wager: Wager) => {
     await db.wagers.put(wager);
+    if (cloudUser?.id) {
+      await pushAllToCloud(cloudUser.id).catch(() => {});
+    }
     void triggerAutoSync();
   };
 
@@ -390,91 +393,83 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'today' && (
-          <div key="today" className="animate-fade-up">
-            <TodayView
-              profile={profile}
-              habits={habits.filter((h) => !h.archived)}
-              checkIns={checkIns.filter((c) => c.ownerId === profile.id)}
-              wagers={wagers}
-              activeTimer={activeTimer}
-              timerDisplay={
-                activeTimer ? formatMs(getTimerElapsedMs()) : undefined
-              }
-              onToggleTimer={handleToggleTimerForHabit}
-              onClearTimer={handleStopGlobalTimer}
-              getTimerElapsedMinutes={(habitId) => {
-                const ms = getTimerElapsedMs(habitId);
-                return ms > 0 ? Math.max(1, Math.round(ms / 60000)) : null;
-              }}
-              onOpenNewHabit={() => {
-                setEditingHabit(null);
-                setHabitModalOpen(true);
-              }}
-              onEditHabit={(habit) => {
-                setEditingHabit(habit);
-                setHabitModalOpen(true);
-              }}
-              onAfterCheckIn={() => void triggerAutoSync()}
-            />
-          </div>
+          <TodayView
+            profile={profile}
+            habits={habits.filter((h) => !h.archived)}
+            checkIns={checkIns.filter((c) => c.ownerId === profile.id)}
+            wagers={wagers}
+            activeTimer={activeTimer}
+            timerDisplay={
+              activeTimer ? formatMs(getTimerElapsedMs()) : undefined
+            }
+            onToggleTimer={handleToggleTimerForHabit}
+            onClearTimer={handleStopGlobalTimer}
+            getTimerElapsedMinutes={(habitId) => {
+              const ms = getTimerElapsedMs(habitId);
+              return ms > 0 ? Math.max(1, Math.round(ms / 60000)) : null;
+            }}
+            onOpenNewHabit={() => {
+              setEditingHabit(null);
+              setHabitModalOpen(true);
+            }}
+            onEditHabit={(habit) => {
+              setEditingHabit(habit);
+              setHabitModalOpen(true);
+            }}
+            onAfterCheckIn={() => void triggerAutoSync()}
+          />
         )}
 
         {activeTab === 'heatmaps' && (
-          <div key="heatmaps" className="animate-fade-up">
-            <HeatmapsView
-              habits={habits}
-              checkIns={checkIns.filter((c) => c.ownerId === profile.id)}
-              wagers={wagers}
-              profileId={profile.id}
-              onNewHabit={() => {
-                setEditingHabit(null);
-                setHabitModalOpen(true);
-              }}
-              onEditHabit={(habit) => {
-                setEditingHabit(habit);
-                setHabitModalOpen(true);
-              }}
-              onAfterMutate={() => void triggerAutoSync()}
-            />
-          </div>
+          <HeatmapsView
+            habits={habits}
+            checkIns={checkIns.filter((c) => c.ownerId === profile.id)}
+            wagers={wagers}
+            profileId={profile.id}
+            onNewHabit={() => {
+              setEditingHabit(null);
+              setHabitModalOpen(true);
+            }}
+            onEditHabit={(habit) => {
+              setEditingHabit(habit);
+              setHabitModalOpen(true);
+            }}
+            onAfterMutate={() => void triggerAutoSync()}
+          />
         )}
 
         {activeTab === 'wagers' && (
-          <div key="wagers" className="animate-fade-up">
-            <WagersView
-              profile={profile}
-              wagers={wagers}
-              checkIns={checkIns}
-              partners={partners}
-              onNewWager={() => {
-                setEditingWager(null);
-                setWagerModalOpen(true);
-              }}
-              onEditWager={(wager) => {
-                setEditingWager(wager);
-                setWagerModalOpen(true);
-              }}
-            />
-          </div>
+          <WagersView
+            profile={profile}
+            wagers={wagers}
+            checkIns={checkIns}
+            partners={partners}
+            onNewWager={() => {
+              setEditingWager(null);
+              setWagerModalOpen(true);
+            }}
+            onEditWager={(wager) => {
+              setEditingWager(wager);
+              setWagerModalOpen(true);
+            }}
+          />
         )}
 
         {activeTab === 'squad' && (
-          <div key="squad" className="animate-fade-up">
-            <SquadView
-              profile={profile}
-              partners={partners}
-              cloudUser={cloudUser}
-              onOpenSync={(partnerId) =>
-                setSyncModalState({ open: true, partnerId })
-              }
-              onOpenAuth={() => setAuthModalOpen(true)}
-              onCloudSyncNow={() => triggerAutoSync()}
-              onCloudSignOut={async () => {
-                await signOutCloud();
-                setCloudUser(null);
-              }}
-            />
-          </div>
+          <SquadView
+            profile={profile}
+            partners={partners}
+            cloudUser={cloudUser}
+            onOpenSync={(partnerId) =>
+              setSyncModalState({ open: true, partnerId })
+            }
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onCloudSyncNow={() => triggerAutoSync()}
+            onCloudSignOut={async () => {
+              await signOutCloud();
+              setCloudUser(null);
+            }}
+          />
         )}
       </div>
 
