@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Crosshair, Loader2, MapPin, ShieldAlert, X } from 'lucide-react';
+import { Camera, Crosshair, EyeOff, Hash, Loader2, MapPin, ShieldAlert, X } from 'lucide-react';
 import type { Habit, HabitColor } from '../types';
 import { getCurrentPositionAsync } from '../utils/geo';
 import { generateId } from '../utils/crypto';
@@ -45,6 +45,13 @@ export const HabitModal: React.FC<HabitModalProps> = ({
   const [geoRequired, setGeoRequired] = useState(
     initialHabit?.geofence?.required ?? true
   );
+  const [requirePhoto, setRequirePhoto] = useState(
+    initialHabit?.requirePhoto ?? false
+  );
+  const [isPrivate, setIsPrivate] = useState(
+    initialHabit?.isPrivate ?? false
+  );
+  const [unit, setUnit] = useState(initialHabit?.unit ?? '');
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -105,6 +112,9 @@ export const HabitModal: React.FC<HabitModalProps> = ({
         color,
         weeklyGoal: Math.max(1, Math.min(7, Number(weeklyGoal) || 4)),
         geofence,
+        requirePhoto,
+        isPrivate,
+        unit: unit.trim() || undefined,
         createdAt: initialHabit?.createdAt ?? Date.now(),
       });
       onClose();
@@ -323,6 +333,74 @@ export const HabitModal: React.FC<HabitModalProps> = ({
                 </label>
               </div>
             )}
+          </div>
+
+          {/* Numeric / Metric Unit (optional) */}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#0B0F17]/80 p-3.5">
+            <div className="flex items-center gap-2">
+              <Hash className="h-4 w-4 text-emerald-400" />
+              <span className="text-sm font-medium text-slate-200">
+                Track a Number / Metric (optional)
+              </span>
+            </div>
+            <input
+              type="text"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              placeholder="Unit e.g. lbs, kg, pages, miles, reps (leave blank for check-in)"
+              className="mt-2 w-full rounded-xl border border-white/[0.08] bg-[#131A26] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          {/* Photo Proof Requirement */}
+          <div className="flex items-center justify-between rounded-2xl border border-white/[0.08] bg-[#0B0F17]/80 p-3.5">
+            <div className="flex items-center gap-2">
+              <Camera className="h-4 w-4 text-cyan-400" />
+              <span className="text-sm font-medium text-slate-200">
+                Require Photo Proof
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRequirePhoto((v) => !v)}
+              className={`relative h-6 w-11 rounded-full transition-colors ${
+                requirePhoto ? 'bg-cyan-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
+                  requirePhoto ? 'translate-x-5' : ''
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Private Habit Toggle */}
+          <div className="flex items-center justify-between rounded-2xl border border-white/[0.08] bg-[#0B0F17]/80 p-3.5">
+            <div className="flex items-center gap-2">
+              <EyeOff className="h-4 w-4 text-violet-400" />
+              <div>
+                <div className="text-sm font-medium text-slate-200">
+                  Private Habit
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Hidden from partners, synced only to your devices
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsPrivate((v) => !v)}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+                isPrivate ? 'bg-violet-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
+                  isPrivate ? 'translate-x-5' : ''
+                }`}
+              />
+            </button>
           </div>
 
           {error && (

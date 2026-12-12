@@ -23,6 +23,9 @@ export interface Habit {
   color: HabitColor;
   weeklyGoal: number;
   geofence: GeofenceConfig | null;
+  requirePhoto?: boolean;
+  isPrivate?: boolean;
+  unit?: string;
   createdAt: number;
   archived?: boolean;
 }
@@ -33,6 +36,12 @@ export interface PartnerReaction {
   fromName: string;
   emoji: string;
   createdAt: number;
+}
+
+export interface PartnerApproval {
+  byId: string;
+  byName: string;
+  at: number;
 }
 
 export interface GeoProof {
@@ -52,10 +61,14 @@ export interface CheckIn {
   timestamp: number;
   durationMinutes?: number;
   intensity?: 1 | 2 | 3;
+  value?: number;
+  isPrivate?: boolean;
   note?: string;
+  photoDataUrl?: string;
   geo: GeoProof | null;
   signature: string;
   reactions?: PartnerReaction[];
+  approvals?: PartnerApproval[];
 }
 
 export interface PartnerHabitSummary {

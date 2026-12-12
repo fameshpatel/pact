@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, MapPin, ShieldCheck, X } from 'lucide-react';
+import { Check, Clock, MapPin, ShieldCheck, X } from 'lucide-react';
 import type { CheckIn } from '../types';
 import { formatReadableDate, formatTime } from '../utils/dates';
 import { shortSignature } from '../utils/crypto';
@@ -60,6 +60,11 @@ export const DayDetailDrawer: React.FC<DayDetailDrawerProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-100">
                     {ci.habitName}
+                    {typeof ci.value === 'number' && (
+                      <span className="ml-2 rounded-full bg-cyan-500/15 px-2 py-0.5 font-mono text-xs text-cyan-300">
+                        {ci.value}
+                      </span>
+                    )}
                   </span>
                   <span className="flex items-center gap-1 text-xs text-slate-400">
                     <Clock className="h-3.5 w-3.5" />
@@ -67,6 +72,14 @@ export const DayDetailDrawer: React.FC<DayDetailDrawerProps> = ({
                     {ci.durationMinutes ? ` · ${ci.durationMinutes}m` : ''}
                   </span>
                 </div>
+
+                {ci.photoDataUrl && (
+                  <img
+                    src={ci.photoDataUrl}
+                    alt={`${ci.habitName} proof`}
+                    className="mt-2.5 max-h-56 w-full rounded-xl border border-white/[0.08] object-cover"
+                  />
+                )}
 
                 {ci.geo && (
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
@@ -83,6 +96,20 @@ export const DayDetailDrawer: React.FC<DayDetailDrawerProps> = ({
                     SHA-256: {shortSignature(ci.signature)}
                   </span>
                 </div>
+
+                {ci.approvals && ci.approvals.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {ci.approvals.map((a) => (
+                      <span
+                        key={a.byId}
+                        className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300"
+                      >
+                        <Check className="h-3 w-3 stroke-[3] text-emerald-400" />
+                        Approved by {a.byName}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {ci.reactions && ci.reactions.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/[0.06] pt-2">

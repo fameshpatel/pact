@@ -12,9 +12,11 @@ export async function buildSyncPayload(): Promise<SyncPayload> {
   ]);
 
   const cutoff = addDays(toDateKey(), -120);
-  const recentCheckIns = allCheckIns.filter((c) => c.dateKey >= cutoff);
+  const recentCheckIns = allCheckIns.filter(
+    (c) => c.dateKey >= cutoff && !c.isPrivate
+  );
   const habitsSummary: PartnerHabitSummary[] = habits
-    .filter((h) => !h.archived)
+    .filter((h) => !h.archived && !h.isPrivate)
     .map((h) => ({
       id: h.id,
       name: h.name,

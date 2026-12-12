@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
   Check,
   Crosshair,
   Flame,
@@ -9,6 +10,7 @@ import {
   Plus,
   ShieldCheck,
   Sparkles,
+  X,
 } from 'lucide-react';
 import type { CheckIn, Habit, UserProfile } from '../types';
 import {
@@ -19,6 +21,7 @@ import {
 } from '../utils/geo';
 import { calculateStreak, toDateKey } from '../utils/dates';
 import { generateId, shortSignature, signCheckIn } from '../utils/crypto';
+import { compressImageFile } from '../utils/image';
 import { db, seedDemoData } from '../db/database';
 
 interface TodayViewProps {
@@ -41,6 +44,32 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [pendingPhotos, setPendingPhotos] = useState<Record<string, string>>({});
+  const [metricInputs, setMetricInputs] = useState<Record<string, string>>({});
+  const [photoTargetHabitId, setPhotoTargetHabitId] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  const handleOpenPhotoPicker = (habitId: string) => {
+    setPhotoTargetHabitId(habitId);
+    photoInputRef.current?.click();
+  };
+
+  const handlePhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetId = photoTargetHabitId;
+    e.target.value = '';
+    if (!file || !targetId) return;
+
+    try {
+      const dataUrl = await compressImageFile(file);
+      setPendingPhotos((prev) => ({ ...prev, [targetId]: dataUrl }));
+    } catch (err) {
+      setToast(
+        err instanceof Error ? err.message : 'Could not process photo.'
+      );
+      window.setTimeout(() => setToast(null), 3000);
+    }
+  };
 
   const todayKey = toDateKey();
   const streak = useMemo(() => calculateStreak(checkIns), [checkIns]);
@@ -109,6 +138,20 @@ export const TodayView: React.FC<TodayViewProps> = ({
         ownerId: profile.id,
       });
 
+      const photoDataUrl = pendingPhotos[habit.id];
+      if (habit.requirePhoto && !photoDataUrl) {
+        throw new Error(`Add a photo proof first to verify ${habit.name}.`);
+      }
+
+      const rawMetric = metricInputs[habit.id];
+      const parsedValue =
+        habit.unit && rawMetric !== undefined && rawMetric.trim() !== ''
+          ? Number(rawMetric)
+          : undefined;
+      if (habit.unit && (parsedValue === undefined || !Number.isFinite(parsedValue))) {
+        throw new Error(`Enter a valid number (${habit.unit}) for ${habit.name}.`);
+      }
+
       const entry: CheckIn = {
         id: generateId('ci'),
         habitId: habit.id,
@@ -118,12 +161,25 @@ export const TodayView: React.FC<TodayViewProps> = ({
         timestamp,
         durationMinutes: 45,
         intensity: 2,
+        value: parsedValue,
+        isPrivate: Boolean(habit.isPrivate),
+        photoDataUrl,
         geo: geoProof,
         signature,
         reactions: [],
       };
 
       await db.checkIns.put(entry);
+      if (habit.unit) {
+        setMetricInputs((prev) => ({ ...prev, [habit.id]: '' }));
+      }
+      if (photoDataUrl) {
+        setPendingPhotos((prev) => {
+          const next = { ...prev };
+          delete next[habit.id];
+          return next;
+        });
+      }
       onAfterCheckIn?.();
       setToast(`Checked in to ${habit.name} · ${shortSignature(signature)}`);
       window.setTimeout(() => setToast(null), 3200);
@@ -254,6 +310,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
           {habits.map((habit) => {
             const doneToday = todayCheckIns.filter((c) => c.habitId === habit.id);
             const isCheckedToday = doneToday.length > 0;
+            const todayApprovals = doneToday.flatMap((c) => c.approvals ?? []);
 
             let distanceMeters: number | null = null;
             let inZone = true;
@@ -288,10 +345,24 @@ export const TodayView: React.FC<TodayViewProps> = ({
                         <h3 className="truncate text-sm font-semibold text-white">
                           {habit.name}
                         </h3>
+                        {habit.isPrivate && (
+                          <span className="rounded-full border border-violet-500/30 bg-violet-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-violet-300">
+                            Private
+                          </span>
+                        )}
                         {isCheckedToday && (
                           <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                             <Check className="h-3 w-3" />
                             Done ({doneToday.length})
+                          </span>
+                        )}
+                        {todayApprovals.length > 0 && (
+                          <span
+                            title={`Approved by ${todayApprovals.map((a) => a.byName).join(', ')}`}
+                            className="inline-flex items-center gap-0.5 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300"
+                          >
+                            <Check className="h-3 w-3 stroke-[3] text-emerald-400" />
+                            {todayApprovals[0].byName}
                           </span>
                         )}
                       </div>
@@ -302,28 +373,105 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={isLocked || checkingId === habit.id}
-                    onClick={() => handleCheckIn(habit)}
-                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition active:scale-95 ${
-                      isLocked
-                        ? 'cursor-not-allowed border border-white/[0.06] bg-slate-800/70 text-slate-500'
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenPhotoPicker(habit.id)}
+                      aria-label={`Add photo proof for ${habit.name}`}
+                      className={`rounded-xl border p-2 transition active:scale-95 ${
+                        pendingPhotos[habit.id]
+                          ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300'
+                          : 'border-white/[0.08] bg-[#0B0F17] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Camera className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={
+                        isLocked ||
+                        checkingId === habit.id ||
+                        Boolean(habit.requirePhoto && !pendingPhotos[habit.id])
+                      }
+                      onClick={() => handleCheckIn(habit)}
+                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition active:scale-95 ${
+                        isLocked || (habit.requirePhoto && !pendingPhotos[habit.id])
+                          ? 'cursor-not-allowed border border-white/[0.06] bg-slate-800/70 text-slate-500'
+                          : isCheckedToday
+                          ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                          : 'bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-md shadow-emerald-500/15'
+                      }`}
+                    >
+                      {checkingId === habit.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : isLocked ? (
+                        <Lock className="h-3.5 w-3.5" />
+                      ) : (
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                      )}
+                      {isLocked
+                        ? 'Locked'
+                        : habit.requirePhoto && !pendingPhotos[habit.id]
+                        ? 'Photo Req'
                         : isCheckedToday
-                        ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                        : 'bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-md shadow-emerald-500/15'
-                    }`}
-                  >
-                    {checkingId === habit.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : isLocked ? (
-                      <Lock className="h-3.5 w-3.5" />
-                    ) : (
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                    )}
-                    {isLocked ? 'Locked' : isCheckedToday ? '+1 Log' : 'Check In'}
-                  </button>
+                        ? '+1 Log'
+                        : 'Check In'}
+                    </button>
+                  </div>
                 </div>
+
+                {/* Optional Numeric Input for Metric Habits */}
+                {habit.unit && (
+                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/[0.06] bg-[#0B0F17]/70 px-3 py-2">
+                    <input
+                      type="number"
+                      step="any"
+                      value={metricInputs[habit.id] ?? ''}
+                      onChange={(e) =>
+                        setMetricInputs((prev) => ({
+                          ...prev,
+                          [habit.id]: e.target.value,
+                        }))
+                      }
+                      placeholder={`Enter ${habit.unit}…`}
+                      className="w-full bg-transparent font-mono text-xs text-white placeholder-slate-500 focus:outline-none"
+                    />
+                    <span className="shrink-0 text-[11px] font-medium text-emerald-400">
+                      {habit.unit}
+                    </span>
+                  </div>
+                )}
+
+                {/* Attached Photo Proof Preview */}
+                {pendingPhotos[habit.id] && (
+                  <div className="mt-3 flex items-center justify-between rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-2">
+                    <div className="flex items-center gap-2.5">
+                      <img
+                        src={pendingPhotos[habit.id]}
+                        alt="Proof preview"
+                        className="h-10 w-10 rounded-lg object-cover border border-white/10"
+                      />
+                      <span className="text-xs font-medium text-cyan-200">
+                        Photo proof ready
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingPhotos((prev) => {
+                          const next = { ...prev };
+                          delete next[habit.id];
+                          return next;
+                        })
+                      }
+                      className="rounded-lg p-1 text-slate-400 hover:text-white"
+                      aria-label="Remove photo"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
 
                 {/* Real-time distance feedback */}
                 {habit.geofence && (
@@ -359,6 +507,13 @@ export const TodayView: React.FC<TodayViewProps> = ({
           })}
         </div>
       )}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handlePhotoSelected}
+        className="hidden"
+      />
     </div>
   );
 };

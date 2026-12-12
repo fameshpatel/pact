@@ -124,7 +124,7 @@ export async function pushAllToCloud(userId: string): Promise<void> {
   ]);
 
   const habitsSummary: PartnerHabitSummary[] = habits
-    .filter((h) => !h.archived)
+    .filter((h) => !h.archived && !h.isPrivate)
     .map((h) => ({ id: h.id, name: h.name, icon: h.icon, color: h.color }));
 
   await supabase.from('pact_profiles').upsert({
@@ -382,4 +382,37 @@ export async function declineFriendRequest(
     .eq('user_id', requesterId)
     .eq('partner_id', myUserId);
   if (error) throw error;
+}
+
+export async function approvePartnerCheckIn(
+  myUserId: string,
+  myName: string,
+  partnerId: string,
+  checkInId: string
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const { error } = await supabase.rpc('approve_partner_checkin', {
+      checkin_id: checkInId,
+    });
+    if (error) throw error;
+  }
+
+  // Update local partner cache immediately
+  const partner = await db.partners.get(partnerId);
+  if (partner) {
+    const updated = partner.recentCheckIns.map((ci) => {
+      if (ci.id !== checkInId) return ci;
+      const existing = ci.approvals ?? [];
+      if (existing.some((a) => a.byId === myUserId)) return ci;
+      return {
+        ...ci,
+        approvals: [
+          ...existing,
+          { byId: myUserId, byName: myName || 'Partner', at: Date.now() },
+        ],
+      };
+    });
+    await db.partners.update(partnerId, { recentCheckIns: updated });
+  }
 }

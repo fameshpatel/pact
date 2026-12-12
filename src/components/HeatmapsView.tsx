@@ -3,6 +3,7 @@ import { Calendar, Edit3, Flame, MapPin, Plus, ShieldCheck, Trash2 } from 'lucid
 import type { CheckIn, Habit } from '../types';
 import { HeatmapGrid } from './HeatmapGrid';
 import { DayDetailDrawer } from './DayDetailDrawer';
+import { StatsPanel } from './StatsPanel';
 import { calculateStreak } from '../utils/dates';
 import { db } from '../db/database';
 
@@ -20,6 +21,7 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
   onEditHabit,
 }) => {
   const [selectedHabitId, setSelectedHabitId] = useState<string>('all');
+  const [viewMode, setViewMode] = useState<'heatmap' | 'stats'>('heatmap');
   const [rangeDays, setRangeDays] = useState<90 | 365>(90);
   const [drawerData, setDrawerData] = useState<{
     dateKey: string | null;
@@ -64,30 +66,59 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
           </p>
         </div>
 
-        {/* 90d / 365d Toggle */}
-        <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#131A26] p-1 text-xs">
-          <button
-            type="button"
-            onClick={() => setRangeDays(90)}
-            className={`rounded-lg px-2.5 py-1 font-medium transition ${
-              rangeDays === 90
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            90d
-          </button>
-          <button
-            type="button"
-            onClick={() => setRangeDays(365)}
-            className={`rounded-lg px-2.5 py-1 font-medium transition ${
-              rangeDays === 365
-                ? 'bg-emerald-500 text-slate-950'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            365d
-          </button>
+        {/* Heatmap / Stats + 90d / 365d Toggle */}
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#131A26] p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('heatmap')}
+              className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                viewMode === 'heatmap'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Grid
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('stats')}
+              className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                viewMode === 'stats'
+                  ? 'bg-cyan-400 text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Stats
+            </button>
+          </div>
+
+          {viewMode === 'heatmap' && (
+            <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#131A26] p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setRangeDays(90)}
+                className={`rounded-lg px-2 py-1 font-medium transition ${
+                  rangeDays === 90
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                90d
+              </button>
+              <button
+                type="button"
+                onClick={() => setRangeDays(365)}
+                className={`rounded-lg px-2 py-1 font-medium transition ${
+                  rangeDays === 365
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                365d
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -121,55 +152,61 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
         ))}
       </div>
 
-      {/* Heatmap Card */}
-      <div className="rounded-3xl border border-white/[0.08] bg-[#131A26] p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-            <Calendar className="h-4 w-4 text-emerald-400" />
-            <span>
-              {selectedHabit
-                ? `${selectedHabit.icon} ${selectedHabit.name}`
-                : 'Combined Contributions'}
+      {viewMode === 'stats' ? (
+        <StatsPanel
+          checkIns={filteredCheckIns}
+          selectedHabit={selectedHabit}
+        />
+      ) : (
+        <div className="rounded-3xl border border-white/[0.08] bg-[#131A26] p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+              <Calendar className="h-4 w-4 text-emerald-400" />
+              <span>
+                {selectedHabit
+                  ? `${selectedHabit.icon} ${selectedHabit.name}`
+                  : 'Combined Contributions'}
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-400">
+              {filteredCheckIns.length} logs
             </span>
           </div>
-          <span className="text-[11px] text-slate-400">
-            {filteredCheckIns.length} logs
-          </span>
-        </div>
 
-        <HeatmapGrid
-          checkIns={filteredCheckIns}
-          rangeDays={rangeDays}
-          color={selectedHabit?.color ?? 'all'}
-          onSelectDay={(dateKey, items) =>
-            setDrawerData({ dateKey, items })
-          }
-        />
+          <HeatmapGrid
+            checkIns={filteredCheckIns}
+            rangeDays={rangeDays}
+            color={selectedHabit?.color ?? 'all'}
+            onSelectDay={(dateKey, items) =>
+              setDrawerData({ dateKey, items })
+            }
+          />
 
-        {/* Stats Row */}
-        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-3">
-          <div className="rounded-xl bg-[#0B0F17]/70 p-2.5 text-center">
-            <div className="flex items-center justify-center gap-1 text-sm font-bold text-white">
-              <Flame className="h-3.5 w-3.5 text-amber-400" />
-              {streak}d
+          {/* Stats Row */}
+          <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-3">
+            <div className="rounded-xl bg-[#0B0F17]/70 p-2.5 text-center">
+              <div className="flex items-center justify-center gap-1 text-sm font-bold text-white">
+                <Flame className="h-3.5 w-3.5 text-amber-400" />
+                {streak}d
+              </div>
+              <div className="text-[10px] text-slate-400">Streak</div>
             </div>
-            <div className="text-[10px] text-slate-400">Streak</div>
-          </div>
-          <div className="rounded-xl bg-[#0B0F17]/70 p-2.5 text-center">
-            <div className="text-sm font-bold text-emerald-400">
-              {filteredCheckIns.length}
+            <div className="rounded-xl bg-[#0B0F17]/70 p-2.5 text-center">
+              <div className="text-sm font-bold text-emerald-400">
+                {filteredCheckIns.length}
+              </div>
+              <div className="text-[10px] text-slate-400">Total Logs</div>
             </div>
-            <div className="text-[10px] text-slate-400">Total Logs</div>
-          </div>
-          <div className="rounded-xl bg-[#0B0F17]/70 p-2.5 text-center">
-            <div className="flex items-center justify-center gap-1 text-sm font-bold text-cyan-400">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              {geoVerifiedCount}
+            <div className="rounded-xl bg-[#0B0F17]/70 p-2.5 text-center">
+              <div className="flex items-center justify-center gap-1 text-sm font-bold text-cyan-400">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {geoVerifiedCount}
+              </div>
+              <div className="text-[10px] text-slate-400">GPS Proof</div>
             </div>
-            <div className="text-[10px] text-slate-400">GPS Proof</div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Habits & Geofences Manager */}
       <div className="space-y-3">

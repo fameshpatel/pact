@@ -22,6 +22,7 @@ import type { Partner, UserProfile } from '../types';
 import { isSupabaseConfigured } from '../sync/supabaseConfig';
 import {
   acceptFriendRequest,
+  approvePartnerCheckIn,
   declineFriendRequest,
   getIncomingFriendRequests,
   linkPartnerByAccountId,
@@ -69,6 +70,10 @@ export const SquadView: React.FC<SquadViewProps> = ({
   const [cloudMsg, setCloudMsg] = useState<string | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
   const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{
+    url: string;
+    label: string;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const supabaseReady = isSupabaseConfigured();
@@ -138,6 +143,23 @@ export const SquadView: React.FC<SquadViewProps> = ({
     setFriendRequests((prev) =>
       prev.filter((r) => r.requesterId !== req.requesterId)
     );
+  };
+
+  const handleApproveCheckIn = async (partnerId: string, checkInId: string) => {
+    try {
+      await approvePartnerCheckIn(
+        profile.id,
+        profile.name,
+        partnerId,
+        checkInId
+      );
+      setNudgeSent('Approved check-in ✓');
+    } catch (err) {
+      setNudgeSent(
+        err instanceof Error ? err.message : 'Could not approve check-in.'
+      );
+    }
+    window.setTimeout(() => setNudgeSent(null), 2500);
   };
 
   const handleSaveName = async () => {
@@ -490,28 +512,65 @@ export const SquadView: React.FC<SquadViewProps> = ({
                 {/* Recent Verified Check-Ins */}
                 {latest.length > 0 && (
                   <div className="space-y-1.5">
-                    {latest.map((ci) => (
-                      <div
-                        key={ci.id}
-                        className="flex items-center justify-between rounded-xl bg-[#0B0F17]/60 px-3 py-2 text-xs"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                          <span className="truncate font-medium text-slate-200">
-                            {ci.habitName}
-                          </span>
-                          {ci.geo && (
-                            <span className="hidden sm:inline-flex items-center gap-0.5 text-[11px] text-slate-400">
-                              <MapPin className="h-3 w-3" />
-                              {ci.geo.zoneName}
+                    {latest.map((ci) => {
+                      const alreadyApproved = (ci.approvals ?? []).some(
+                        (a) => a.byId === profile.id
+                      );
+                      return (
+                        <div
+                          key={ci.id}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-[#0B0F17]/60 px-3 py-2 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                            <span className="truncate font-medium text-slate-200">
+                              {ci.habitName}
                             </span>
-                          )}
+                            {ci.geo && (
+                              <span className="hidden sm:inline-flex items-center gap-0.5 text-[11px] text-slate-400">
+                                <MapPin className="h-3 w-3" />
+                                {ci.geo.zoneName}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {ci.photoDataUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLightboxPhoto({
+                                    url: ci.photoDataUrl!,
+                                    label: `${partner.name} · ${ci.habitName} (${ci.dateKey})`,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                              >
+                                Photo
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={alreadyApproved}
+                              onClick={() =>
+                                handleApproveCheckIn(partner.id, ci.id)
+                              }
+                              title="Give optional partner approval"
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition ${
+                                alreadyApproved
+                                  ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-300'
+                                  : 'border-white/[0.08] bg-white/[0.04] text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300'
+                              }`}
+                            >
+                              <Check className="h-3 w-3 text-emerald-400" />
+                              {alreadyApproved ? 'Approved' : 'Approve'}
+                            </button>
+                            <span className="text-[11px] text-slate-500">
+                              {ci.dateKey}
+                            </span>
+                          </div>
                         </div>
-                        <span className="shrink-0 text-[11px] text-slate-500">
-                          {ci.dateKey}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -615,6 +674,36 @@ export const SquadView: React.FC<SquadViewProps> = ({
           </p>
         )}
       </div>
+
+      {lightboxPhoto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxPhoto(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-white/[0.1] bg-[#131A26] p-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-xs font-medium text-slate-200">
+                {lightboxPhoto.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxPhoto(null)}
+                className="rounded-full p-1 text-slate-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <img
+              src={lightboxPhoto.url}
+              alt={lightboxPhoto.label}
+              className="max-h-[70vh] w-full rounded-2xl object-contain bg-black"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
