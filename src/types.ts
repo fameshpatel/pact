@@ -1,0 +1,126 @@
+export type HabitColor = 'emerald' | 'cyan' | 'amber' | 'violet' | 'rose';
+
+export interface GeofenceConfig {
+  name: string;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  required: boolean;
+}
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  avatarEmoji: string;
+  createdAt: number;
+  demoModeEnabled: boolean;
+}
+
+export interface Habit {
+  id: string;
+  name: string;
+  icon: string;
+  color: HabitColor;
+  weeklyGoal: number;
+  geofence: GeofenceConfig | null;
+  createdAt: number;
+  archived?: boolean;
+}
+
+export interface PartnerReaction {
+  id: string;
+  fromPeerId: string;
+  fromName: string;
+  emoji: string;
+  createdAt: number;
+}
+
+export interface GeoProof {
+  lat: number;
+  lng: number;
+  distanceMeters: number;
+  zoneName: string;
+  verified: boolean;
+}
+
+export interface CheckIn {
+  id: string;
+  habitId: string;
+  habitName: string;
+  ownerId: string;
+  dateKey: string; // YYYY-MM-DD
+  timestamp: number;
+  durationMinutes?: number;
+  intensity?: 1 | 2 | 3;
+  note?: string;
+  geo: GeoProof | null;
+  signature: string;
+  reactions?: PartnerReaction[];
+}
+
+export interface PartnerHabitSummary {
+  id: string;
+  name: string;
+  icon: string;
+  color: HabitColor;
+}
+
+export interface Partner {
+  id: string;
+  name: string;
+  avatarEmoji: string;
+  linkedAt: number;
+  lastSyncedAt: number | null;
+  currentStreak: number;
+  habitsSummary: PartnerHabitSummary[];
+  recentCheckIns: CheckIn[];
+}
+
+export interface Wager {
+  id: string;
+  title: string;
+  habitName: string;
+  targetPerWeek: number;
+  durationDays: number;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  stakes: string;
+  challengerId: string;
+  challengerName: string;
+  opponentId: string;
+  opponentName: string;
+  status: 'active' | 'completed';
+  winnerId?: string | 'tie' | null;
+  settledAt?: number | null;
+  createdAt: number;
+}
+
+export type NavTab = 'today' | 'heatmaps' | 'wagers' | 'squad';
+
+export interface SyncPayload {
+  version: 1;
+  sender: {
+    id: string;
+    name: string;
+    avatarEmoji: string;
+    currentStreak: number;
+    habitsSummary: PartnerHabitSummary[];
+  };
+  checkIns: CheckIn[];
+  wagers: Wager[];
+  reactions: Array<{
+    checkInId: string;
+    reaction: PartnerReaction;
+  }>;
+  generatedAt: number;
+}
+
+export interface BackupData {
+  version: 1;
+  exportedAt: number;
+  profile: UserProfile | null;
+  habits: Habit[];
+  checkIns: CheckIn[];
+  partners: Partner[];
+  wagers: Wager[];
+}

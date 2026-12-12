@@ -1,0 +1,252 @@
+import React, { useMemo, useState } from 'react';
+import { Calendar, Edit3, Flame, MapPin, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import type { CheckIn, Habit } from '../types';
+import { HeatmapGrid } from './HeatmapGrid';
+import { DayDetailDrawer } from './DayDetailDrawer';
+import { calculateStreak } from '../utils/dates';
+import { db } from '../db/database';
+
+interface HeatmapsViewProps {
+  habits: Habit[];
+  checkIns: CheckIn[];
+  onNewHabit: () => void;
+  onEditHabit: (habit: Habit) => void;
+}
+
+export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
+  habits,
+  checkIns,
+  onNewHabit,
+  onEditHabit,
+}) => {
+  const [selectedHabitId, setSelectedHabitId] = useState<string>('all');
+  const [rangeDays, setRangeDays] = useState<90 | 365>(90);
+  const [drawerData, setDrawerData] = useState<{
+    dateKey: string | null;
+    items: CheckIn[];
+  }>({ dateKey: null, items: [] });
+
+  const selectedHabit = useMemo(
+    () => habits.find((h) => h.id === selectedHabitId) ?? null,
+    [habits, selectedHabitId]
+  );
+
+  const filteredCheckIns = useMemo(() => {
+    if (selectedHabitId === 'all') return checkIns;
+    return checkIns.filter((c) => c.habitId === selectedHabitId);
+  }, [checkIns, selectedHabitId]);
+
+  const streak = useMemo(
+    () => calculateStreak(filteredCheckIns),
+    [filteredCheckIns]
+  );
+
+  const geoVerifiedCount = useMemo(
+    () => filteredCheckIns.filter((c) => c.geo?.verified).length,
+    [filteredCheckIns]
+  );
+
+  const handleDeleteHabit = async (habit: Habit) => {
+    await db.habits.delete(habit.id);
+    if (selectedHabitId === habit.id) setSelectedHabitId('all');
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-white">
+            Activity Heatmaps
+          </h1>
+          <p className="text-xs text-slate-400">
+            Tap any day cell to inspect proof &amp; reactions
+          </p>
+        </div>
+
+        {/* 90d / 365d Toggle */}
+        <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#131A26] p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setRangeDays(90)}
+            className={`rounded-lg px-2.5 py-1 font-medium transition ${
+              rangeDays === 90
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            90d
+          </button>
+          <button
+            type="button"
+            onClick={() => setRangeDays(365)}
+            className={`rounded-lg px-2.5 py-1 font-medium transition ${
+              rangeDays === 365
+                ? 'bg-emerald-500 text-slate-950'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            365d
+          </button>
+        </div>
+      </div>
+
+      {/* Habit Filter Pills */}
+      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+        <button
+          type="button"
+          onClick={() => setSelectedHabitId('all')}
+          className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+            selectedHabitId === 'all'
+              ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+              : 'border-white/[0.08] bg-[#131A26] text-slate-400 hover:text-white'
+          }`}
+        >
+          All Habits
+        </button>
+        {habits.map((h) => (
+          <button
+            key={h.id}
+            type="button"
+            onClick={() => setSelectedHabitId(h.id)}
+            className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+              selectedHabitId === h.id
+                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                : 'border-white/[0.08] bg-[#131A26] text-slate-400 hover:text-white'
+            }`}
+          >
+            <span>{h.icon}</span>
+            <span>{h.name}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Heatmap Card */}
+      <div className="rounded-3xl border border-white/[0.08] bg-[#131A26] p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+            <Calendar className="h-4 w-4 text-emerald-400" />
+            <span>
+              {selectedHabit
+                ? `${selectedHabit.icon} ${selectedHabit.name}`
+                : 'Combined Contributions'}
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            {filteredCheckIns.length} logs
+          </span>
+        </div>
+
+        <HeatmapGrid
+          checkIns={filteredCheckIns}
+          rangeDays={rangeDays}
+          color={selectedHabit?.color ?? 'all'}
+          onSelectDay={(dateKey, items) =>
+            setDrawerData({ dateKey, items })
+          }
+        />
+
+        {/* Stats Row */}
+        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-3">
+          <div className="rounded-xl bg-[#0B0F17]/70 p-2.5 text-center">
+            <div className="flex items-center justify-center gap-1 text-sm font-bold text-white">
+              <Flame className="h-3.5 w-3.5 text-amber-400" />
+              {streak}d
+            </div>
+            <div className="text-[10px] text-slate-400">Streak</div>
+          </div>
+          <div className="rounded-xl bg-[#0B0F17]/70 p-2.5 text-center">
+            <div className="text-sm font-bold text-emerald-400">
+              {filteredCheckIns.length}
+            </div>
+            <div className="text-[10px] text-slate-400">Total Logs</div>
+          </div>
+          <div className="rounded-xl bg-[#0B0F17]/70 p-2.5 text-center">
+            <div className="flex items-center justify-center gap-1 text-sm font-bold text-cyan-400">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {geoVerifiedCount}
+            </div>
+            <div className="text-[10px] text-slate-400">GPS Proof</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Habits & Geofences Manager */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Habits &amp; Geofences
+          </h2>
+          <button
+            type="button"
+            onClick={onNewHabit}
+            className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Habit
+          </button>
+        </div>
+
+        {habits.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-white/[0.08] bg-[#131A26]/50 p-5 text-center text-xs text-slate-400">
+            No habits yet. Tap &ldquo;New Habit&rdquo; to set up a habit and optional GPS geofence.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {habits.map((habit) => (
+              <div
+                key={habit.id}
+                className="flex items-center justify-between rounded-2xl border border-white/[0.08] bg-[#131A26] p-3.5"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B0F17] text-lg">
+                    {habit.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-white">
+                      {habit.name}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                      <span>{habit.weeklyGoal}x/wk</span>
+                      {habit.geofence && (
+                        <span className="inline-flex items-center gap-1 text-emerald-400">
+                          <MapPin className="h-3 w-3" />
+                          {habit.geofence.name} ({habit.geofence.radiusMeters}m)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onEditHabit(habit)}
+                    className="rounded-lg border border-white/[0.08] bg-[#0B0F17] p-2 text-slate-300 hover:text-white"
+                    aria-label={`Edit ${habit.name}`}
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteHabit(habit)}
+                    className="rounded-lg border border-white/[0.08] bg-[#0B0F17] p-2 text-slate-400 hover:text-rose-400"
+                    aria-label={`Delete ${habit.name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <DayDetailDrawer
+        dateKey={drawerData.dateKey}
+        checkIns={drawerData.items}
+        onClose={() => setDrawerData({ dateKey: null, items: [] })}
+      />
+    </div>
+  );
+};

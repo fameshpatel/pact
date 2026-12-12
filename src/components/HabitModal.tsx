@@ -1,0 +1,345 @@
+import React, { useState } from 'react';
+import { Crosshair, Loader2, MapPin, ShieldAlert, X } from 'lucide-react';
+import type { Habit, HabitColor } from '../types';
+import { getCurrentPositionAsync } from '../utils/geo';
+import { generateId } from '../utils/crypto';
+
+interface HabitModalProps {
+  initialHabit?: Habit | null;
+  onSave: (habit: Habit) => Promise<void>;
+  onClose: () => void;
+}
+
+const ICONS = ['🏋️', '🏃', '📚', '⚡', '🧘', '🚴', '🎸', '💧', '✍️', '🥊'];
+const COLORS: Array<{ id: HabitColor; swatch: string }> = [
+  { id: 'emerald', swatch: 'bg-emerald-500' },
+  { id: 'cyan', swatch: 'bg-cyan-500' },
+  { id: 'amber', swatch: 'bg-amber-500' },
+  { id: 'violet', swatch: 'bg-violet-500' },
+  { id: 'rose', swatch: 'bg-rose-500' },
+];
+
+export const HabitModal: React.FC<HabitModalProps> = ({
+  initialHabit,
+  onSave,
+  onClose,
+}) => {
+  const [name, setName] = useState(initialHabit?.name ?? '');
+  const [icon, setIcon] = useState(initialHabit?.icon ?? '🏋️');
+  const [color, setColor] = useState<HabitColor>(
+    initialHabit?.color ?? 'emerald'
+  );
+  const [weeklyGoal, setWeeklyGoal] = useState(initialHabit?.weeklyGoal ?? 4);
+
+  const [hasGeofence, setHasGeofence] = useState(Boolean(initialHabit?.geofence));
+  const [zoneName, setZoneName] = useState(initialHabit?.geofence?.name ?? '');
+  const [lat, setLat] = useState(
+    initialHabit?.geofence ? String(initialHabit.geofence.lat) : ''
+  );
+  const [lng, setLng] = useState(
+    initialHabit?.geofence ? String(initialHabit.geofence.lng) : ''
+  );
+  const [radiusMeters, setRadiusMeters] = useState(
+    initialHabit?.geofence?.radiusMeters ?? 150
+  );
+  const [geoRequired, setGeoRequired] = useState(
+    initialHabit?.geofence?.required ?? true
+  );
+  const [locating, setLocating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const handleCaptureGps = async () => {
+    setLocating(true);
+    setError(null);
+    try {
+      const coords = await getCurrentPositionAsync();
+      setLat(String(coords.lat));
+      setLng(String(coords.lng));
+      if (!zoneName.trim()) {
+        setZoneName(name.trim() ? `${name.trim()} Zone` : 'Current Location');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to get GPS.');
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!name.trim()) {
+      setError('Please enter a habit name.');
+      return;
+    }
+
+    let geofence: Habit['geofence'] = null;
+    if (hasGeofence) {
+      const parsedLat = Number(lat);
+      const parsedLng = Number(lng);
+      if (
+        !Number.isFinite(parsedLat) ||
+        !Number.isFinite(parsedLng) ||
+        lat.trim() === '' ||
+        lng.trim() === ''
+      ) {
+        setError('Enter valid latitude & longitude or tap Use Current GPS.');
+        return;
+      }
+      geofence = {
+        name: zoneName.trim() || 'Target Zone',
+        lat: parsedLat,
+        lng: parsedLng,
+        radiusMeters: Math.max(25, Math.min(5000, Number(radiusMeters) || 150)),
+        required: geoRequired,
+      };
+    }
+
+    setSaving(true);
+    try {
+      await onSave({
+        id: initialHabit?.id ?? generateId('habit'),
+        name: name.trim(),
+        icon,
+        color,
+        weeklyGoal: Math.max(1, Math.min(7, Number(weeklyGoal) || 4)),
+        geofence,
+        createdAt: initialHabit?.createdAt ?? Date.now(),
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save habit.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-white/[0.1] bg-[#131A26] p-5 pb-8 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-white">
+            {initialHabit ? 'Edit Habit' : 'New Habit'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full border border-white/[0.08] bg-white/[0.04] p-2 text-slate-400 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-400">
+              Habit Name
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g., Gym, Running, Library Study"
+              className="mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0B0F17] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-400">
+              Icon
+            </label>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {ICONS.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => setIcon(em)}
+                  className={`flex h-10 w-10 items-center justify-center rounded-xl border text-lg transition ${
+                    icon === em
+                      ? 'border-emerald-400 bg-emerald-500/20'
+                      : 'border-white/[0.08] bg-[#0B0F17] hover:border-white/20'
+                  }`}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-400">
+                Heatmap Accent
+              </label>
+              <div className="mt-2 flex items-center gap-2.5">
+                {COLORS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setColor(c.id)}
+                    className={`h-7 w-7 rounded-full ${c.swatch} transition ${
+                      color === c.id
+                        ? 'ring-2 ring-white ring-offset-2 ring-offset-[#131A26] scale-110'
+                        : 'opacity-60 hover:opacity-100'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-400">
+                Weekly Goal ({weeklyGoal}x / wk)
+              </label>
+              <input
+                type="range"
+                min={1}
+                max={7}
+                value={weeklyGoal}
+                onChange={(e) => setWeeklyGoal(Number(e.target.value))}
+                className="mt-3 w-full accent-emerald-500"
+              />
+            </div>
+          </div>
+
+          {/* Geofence Section */}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#0B0F17]/80 p-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-emerald-400" />
+                <span className="text-sm font-medium text-slate-200">
+                  Geofenced Location
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHasGeofence((v) => !v)}
+                className={`relative h-6 w-11 rounded-full transition-colors ${
+                  hasGeofence ? 'bg-emerald-500' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
+                    hasGeofence ? 'translate-x-5' : ''
+                  }`}
+                />
+              </button>
+            </div>
+
+            {hasGeofence && (
+              <div className="mt-3.5 space-y-3 border-t border-white/[0.06] pt-3">
+                <button
+                  type="button"
+                  onClick={handleCaptureGps}
+                  disabled={locating}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                >
+                  {locating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Crosshair className="h-3.5 w-3.5" />
+                  )}
+                  {locating ? 'Reading GPS…' : 'Use Current GPS Coordinates'}
+                </button>
+
+                <div>
+                  <label className="block text-[11px] text-slate-400">
+                    Zone Name
+                  </label>
+                  <input
+                    type="text"
+                    value={zoneName}
+                    onChange={(e) => setZoneName(e.target.value)}
+                    placeholder="e.g., LA Fitness, City Library"
+                    className="mt-1 w-full rounded-xl border border-white/[0.08] bg-[#131A26] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-400">
+                      Latitude
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={lat}
+                      onChange={(e) => setLat(e.target.value)}
+                      placeholder="37.7749"
+                      className="mt-1 w-full rounded-xl border border-white/[0.08] bg-[#131A26] px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400">
+                      Longitude
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={lng}
+                      onChange={(e) => setLng(e.target.value)}
+                      placeholder="-122.4194"
+                      className="mt-1 w-full rounded-xl border border-white/[0.08] bg-[#131A26] px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Allowed Radius</span>
+                    <span className="font-mono text-emerald-400">
+                      {radiusMeters}m
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={50}
+                    max={500}
+                    step={25}
+                    value={radiusMeters}
+                    onChange={(e) => setRadiusMeters(Number(e.target.value))}
+                    className="mt-1.5 w-full accent-emerald-500"
+                  />
+                </div>
+
+                <label className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-[#131A26]/70 px-3 py-2 text-xs">
+                  <span className="flex items-center gap-1.5 text-slate-300">
+                    <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+                    Geolock Required to Check In
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={geoRequired}
+                    onChange={(e) => setGeoRequired(e.target.checked)}
+                    className="h-4 w-4 accent-emerald-500"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {error && (
+            <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="w-full rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition active:scale-[0.98] disabled:opacity-50"
+          >
+            {saving ? 'Saving…' : initialHabit ? 'Save Changes' : 'Create Habit'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
