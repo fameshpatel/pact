@@ -73,7 +73,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       const payload = decodeSyncInput(pasteInput);
       const res = await applyIncomingSyncPayload(payload);
       setStatusMsg(
-        `Synced ${res.checkInsSynced} check-ins from ${res.partnerName}!`
+        `Synced ${res.checkInsSynced} check-ins & ${res.wagersSynced} wagers from ${res.partnerName}!`
       );
       setPasteInput('');
     } catch (err) {
@@ -207,6 +207,9 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   Import
                 </button>
               </div>
+              <p className="text-[11px] text-slate-500">
+                iPhone tip: If you use Pact from your Home Screen, paste your friend&apos;s link here instead of opening it in Safari.
+              </p>
             </form>
           </div>
         ) : (

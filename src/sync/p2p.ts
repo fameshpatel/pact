@@ -151,6 +151,14 @@ class P2PSyncManager {
     });
   }
 
+  async syncAllPartnersSilent(partnerIds: string[]): Promise<void> {
+    if (!this.peer || this.peer.destroyed || this.status !== 'ready') return;
+    const realPartners = partnerIds.filter((id) => id !== 'pact-maya8842');
+    await Promise.allSettled(
+      realPartners.map((id) => this.syncWithPartner(id))
+    );
+  }
+
   destroy() {
     if (this.peer && !this.peer.destroyed) {
       this.peer.destroy();

@@ -26,6 +26,7 @@ interface TodayViewProps {
   habits: Habit[];
   checkIns: CheckIn[];
   onOpenNewHabit: () => void;
+  onAfterCheckIn?: () => void;
 }
 
 export const TodayView: React.FC<TodayViewProps> = ({
@@ -33,6 +34,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   habits,
   checkIns,
   onOpenNewHabit,
+  onAfterCheckIn,
 }) => {
   const [coords, setCoords] = useState<Coordinates | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -122,6 +124,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
       };
 
       await db.checkIns.put(entry);
+      onAfterCheckIn?.();
       setToast(`Checked in to ${habit.name} · ${shortSignature(signature)}`);
       window.setTimeout(() => setToast(null), 3200);
     } catch (err) {

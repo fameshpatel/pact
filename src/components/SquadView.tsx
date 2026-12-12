@@ -1,12 +1,16 @@
 import React, { useRef, useState } from 'react';
 import {
   Check,
+  Cloud,
   Copy,
   Download,
   Flame,
+  LogIn,
+  LogOut,
   MapPin,
   QrCode,
   Radio,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -14,6 +18,8 @@ import {
   UserPlus,
 } from 'lucide-react';
 import type { Partner, UserProfile } from '../types';
+import { isSupabaseConfigured } from '../sync/supabaseConfig';
+import { linkPartnerByAccountId, type CloudUser } from '../sync/cloud';
 import {
   clearAllData,
   exportBackupJson,
@@ -28,7 +34,11 @@ import { p2pManager } from '../sync/p2p';
 interface SquadViewProps {
   profile: UserProfile;
   partners: Partner[];
+  cloudUser: CloudUser | null;
   onOpenSync: (partnerId?: string) => void;
+  onOpenAuth: () => void;
+  onCloudSyncNow: () => Promise<void>;
+  onCloudSignOut: () => Promise<void>;
 }
 
 const REACTION_EMOJIS = ['🔥', '💪', '👏', '⚡'];
@@ -36,14 +46,54 @@ const REACTION_EMOJIS = ['🔥', '💪', '👏', '⚡'];
 export const SquadView: React.FC<SquadViewProps> = ({
   profile,
   partners,
+  cloudUser,
   onOpenSync,
+  onOpenAuth,
+  onCloudSyncNow,
+  onCloudSignOut,
 }) => {
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(profile.name);
   const [copiedId, setCopiedId] = useState(false);
   const [nudgeSent, setNudgeSent] = useState<string | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [partnerIdInput, setPartnerIdInput] = useState('');
+  const [cloudMsg, setCloudMsg] = useState<string | null>(null);
+  const [syncingCloud, setSyncingCloud] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const supabaseReady = isSupabaseConfigured();
+
+  const handleCloudSync = async () => {
+    setSyncingCloud(true);
+    setCloudMsg(null);
+    try {
+      await onCloudSyncNow();
+      setCloudMsg('Cloud sync complete!');
+    } catch (err) {
+      setCloudMsg(err instanceof Error ? err.message : 'Cloud sync failed.');
+    } finally {
+      setSyncingCloud(false);
+      window.setTimeout(() => setCloudMsg(null), 3000);
+    }
+  };
+
+  const handleLinkByAccountId = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cloudUser || !partnerIdInput.trim()) return;
+    setCloudMsg(null);
+    try {
+      const partnerName = await linkPartnerByAccountId(
+        cloudUser.id,
+        partnerIdInput
+      );
+      setPartnerIdInput('');
+      setCloudMsg(`Linked with ${partnerName}!`);
+    } catch (err) {
+      setCloudMsg(err instanceof Error ? err.message : 'Could not link partner.');
+    }
+    window.setTimeout(() => setCloudMsg(null), 3500);
+  };
 
   const handleSaveName = async () => {
     if (nameInput.trim()) {
@@ -192,6 +242,94 @@ export const SquadView: React.FC<SquadViewProps> = ({
             )}
           </button>
         </div>
+      </div>
+
+      {/* Cloud Account Sync Card */}
+      <div className="rounded-3xl border border-white/[0.08] bg-[#131A26] p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Cloud className="h-4 w-4 text-cyan-400" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Cloud Account Sync
+            </span>
+          </div>
+          {cloudUser && (
+            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+              Connected
+            </span>
+          )}
+        </div>
+
+        {!supabaseReady ? (
+          <p className="text-xs text-slate-400">
+            Add your Supabase Project URL &amp; Anon Key in{' '}
+            <code className="text-cyan-300">src/sync/supabaseConfig.ts</code> to
+            enable Email + Password accounts and automatic cloud sync.
+          </p>
+        ) : !cloudUser ? (
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-slate-400">
+              Sign in so your data follows your account across Safari &amp; Home Screen.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Sign In
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between rounded-2xl border border-white/[0.06] bg-[#0B0F17]/70 px-3 py-2 text-xs">
+              <span className="truncate text-slate-200">{cloudUser.email}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCloudSync}
+                  disabled={syncingCloud}
+                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/25 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${syncingCloud ? 'animate-spin' : ''}`}
+                  />
+                  Sync
+                </button>
+                <button
+                  type="button"
+                  onClick={onCloudSignOut}
+                  className="rounded-lg border border-white/[0.08] p-1 text-slate-400 hover:text-rose-300"
+                  aria-label="Sign out"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <form onSubmit={handleLinkByAccountId} className="flex gap-2">
+              <input
+                type="text"
+                value={partnerIdInput}
+                onChange={(e) => setPartnerIdInput(e.target.value)}
+                placeholder="Paste friend's Account ID (UUID)"
+                className="flex-1 rounded-xl border border-white/[0.1] bg-[#0B0F17] px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-white/[0.08] px-3 py-2 text-xs font-semibold text-white hover:bg-white/[0.14]"
+              >
+                Add Friend
+              </button>
+            </form>
+          </div>
+        )}
+
+        {cloudMsg && (
+          <p className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs text-cyan-200">
+            {cloudMsg}
+          </p>
+        )}
       </div>
 
       {nudgeSent && (

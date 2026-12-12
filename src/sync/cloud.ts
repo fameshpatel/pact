@@ -1,0 +1,292 @@
+import { db, ensureUserProfile } from '../db/database';
+import type { CheckIn, Habit, Partner, PartnerHabitSummary, Wager } from '../types';
+import { addDays, calculateStreak, toDateKey } from '../utils/dates';
+import { getSupabaseClient } from './supabaseConfig';
+
+export interface CloudUser {
+  id: string;
+  email: string;
+}
+
+export async function getCurrentCloudUser(): Promise<CloudUser | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return null;
+  return {
+    id: data.user.id,
+    email: data.user.email ?? '',
+  };
+}
+
+async function adoptAccountIdLocally(accountId: string, displayName?: string) {
+  const current = await ensureUserProfile();
+  const oldId = current.id;
+
+  const updatedProfile = {
+    ...current,
+    id: accountId,
+    name: displayName?.trim() || current.name,
+  };
+
+  await db.transaction(
+    'rw',
+    [db.profile, db.checkIns, db.wagers],
+    async () => {
+      if (oldId !== accountId) {
+        await db.profile.delete(oldId);
+      }
+      await db.profile.put(updatedProfile);
+
+      if (oldId !== accountId) {
+        const myCheckIns = await db.checkIns.where('ownerId').equals(oldId).toArray();
+        for (const ci of myCheckIns) {
+          await db.checkIns.update(ci.id, { ownerId: accountId });
+        }
+        const allWagers = await db.wagers.toArray();
+        for (const w of allWagers) {
+          if (w.challengerId === oldId || w.opponentId === oldId) {
+            await db.wagers.update(w.id, {
+              challengerId: w.challengerId === oldId ? accountId : w.challengerId,
+              opponentId: w.opponentId === oldId ? accountId : w.opponentId,
+            });
+          }
+        }
+      }
+    }
+  );
+}
+
+export async function signUpWithEmail(
+  email: string,
+  password: string,
+  name: string
+): Promise<CloudUser> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured yet.');
+
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(),
+    password,
+  });
+  if (error) throw error;
+  if (!data.user) throw new Error('Could not create account.');
+
+  await adoptAccountIdLocally(data.user.id, name);
+  await pushAllToCloud(data.user.id);
+
+  return { id: data.user.id, email: data.user.email ?? email.trim() };
+}
+
+export async function signInWithEmail(
+  email: string,
+  password: string
+): Promise<CloudUser> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured yet.');
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+  if (error) throw error;
+  if (!data.user) throw new Error('Sign in failed.');
+
+  await adoptAccountIdLocally(data.user.id);
+  await pullFromCloud(data.user.id);
+  await pushAllToCloud(data.user.id);
+
+  return { id: data.user.id, email: data.user.email ?? email.trim() };
+}
+
+export async function signOutCloud(): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  await supabase.auth.signOut();
+}
+
+export async function pushAllToCloud(userId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  const [profile, habits, checkIns, wagers] = await Promise.all([
+    ensureUserProfile(),
+    db.habits.toArray(),
+    db.checkIns.where('ownerId').equals(userId).toArray(),
+    db.wagers.toArray(),
+  ]);
+
+  const habitsSummary: PartnerHabitSummary[] = habits
+    .filter((h) => !h.archived)
+    .map((h) => ({ id: h.id, name: h.name, icon: h.icon, color: h.color }));
+
+  await supabase.from('pact_profiles').upsert({
+    id: userId,
+    name: profile.name,
+    avatar_emoji: profile.avatarEmoji,
+    habits_summary: habitsSummary,
+    current_streak: calculateStreak(checkIns),
+    updated_at: new Date().toISOString(),
+  });
+
+  if (habits.length > 0) {
+    await supabase.from('pact_habits').upsert(
+      habits.map((h) => ({
+        id: h.id,
+        user_id: userId,
+        data: h,
+        updated_at: new Date().toISOString(),
+      }))
+    );
+  }
+
+  if (checkIns.length > 0) {
+    await supabase.from('pact_check_ins').upsert(
+      checkIns.map((ci) => ({
+        id: ci.id,
+        user_id: userId,
+        date_key: ci.dateKey,
+        data: ci,
+      }))
+    );
+  }
+
+  const myWagers = wagers.filter(
+    (w) => w.challengerId === userId || w.opponentId === userId
+  );
+  if (myWagers.length > 0) {
+    await supabase.from('pact_wagers').upsert(
+      myWagers.map((w) => ({
+        id: w.id,
+        challenger_id: w.challengerId,
+        opponent_id: w.opponentId,
+        data: w,
+        updated_at: new Date().toISOString(),
+      }))
+    );
+  }
+}
+
+export async function pullFromCloud(userId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  // 1. Profile
+  const { data: profRow } = await supabase
+    .from('pact_profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (profRow) {
+    const current = await ensureUserProfile();
+    await db.profile.put({
+      ...current,
+      id: userId,
+      name: profRow.name || current.name,
+      avatarEmoji: profRow.avatar_emoji || current.avatarEmoji,
+    });
+  }
+
+  // 2. Habits
+  const { data: habitRows } = await supabase
+    .from('pact_habits')
+    .select('data')
+    .eq('user_id', userId);
+  if (habitRows && habitRows.length > 0) {
+    await db.habits.bulkPut(habitRows.map((r) => r.data as Habit));
+  }
+
+  // 3. Own Check-Ins
+  const { data: ciRows } = await supabase
+    .from('pact_check_ins')
+    .select('data')
+    .eq('user_id', userId);
+  if (ciRows && ciRows.length > 0) {
+    await db.checkIns.bulkPut(ciRows.map((r) => r.data as CheckIn));
+  }
+
+  // 4. Wagers (as challenger or opponent)
+  const { data: wagerRows } = await supabase
+    .from('pact_wagers')
+    .select('data')
+    .or(`challenger_id.eq.${userId},opponent_id.eq.${userId}`);
+  if (wagerRows && wagerRows.length > 0) {
+    await db.wagers.bulkPut(wagerRows.map((r) => r.data as Wager));
+  }
+
+  // 5. Partners + their recent check-ins
+  const { data: partnerLinks } = await supabase
+    .from('pact_partners')
+    .select('partner_id')
+    .eq('user_id', userId);
+
+  if (partnerLinks && partnerLinks.length > 0) {
+    const partnerIds = partnerLinks.map((p) => p.partner_id as string);
+    const cutoff = addDays(toDateKey(), -120);
+
+    const [{ data: partnerProfiles }, { data: partnerCheckIns }] =
+      await Promise.all([
+        supabase.from('pact_profiles').select('*').in('id', partnerIds),
+        supabase
+          .from('pact_check_ins')
+          .select('user_id, data')
+          .in('user_id', partnerIds)
+          .gte('date_key', cutoff),
+      ]);
+
+    for (const pProf of partnerProfiles ?? []) {
+      const pId = pProf.id as string;
+      const existing = await db.partners.get(pId);
+      const recent = (partnerCheckIns ?? [])
+        .filter((row) => row.user_id === pId)
+        .map((row) => row.data as CheckIn)
+        .sort((a, b) => b.timestamp - a.timestamp);
+
+      const updatedPartner: Partner = {
+        id: pId,
+        name: (pProf.name as string) || 'Partner',
+        avatarEmoji: (pProf.avatar_emoji as string) || '🤝',
+        linkedAt: existing?.linkedAt ?? Date.now(),
+        lastSyncedAt: Date.now(),
+        currentStreak: (pProf.current_streak as number) ?? calculateStreak(recent),
+        habitsSummary: (pProf.habits_summary as PartnerHabitSummary[]) ?? [],
+        recentCheckIns: recent,
+      };
+      await db.partners.put(updatedPartner);
+    }
+  }
+}
+
+export async function linkPartnerByAccountId(
+  myUserId: string,
+  partnerUserId: string
+): Promise<string> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+
+  const trimmed = partnerUserId.trim();
+  if (!trimmed || trimmed === myUserId) {
+    throw new Error('Enter a valid partner Account ID.');
+  }
+
+  const { data: targetProfile, error: profErr } = await supabase
+    .from('pact_profiles')
+    .select('id, name')
+    .eq('id', trimmed)
+    .maybeSingle();
+
+  if (profErr) throw profErr;
+  if (!targetProfile) {
+    throw new Error('No account found with that ID. Have them sign in first.');
+  }
+
+  const { error: linkErr } = await supabase.from('pact_partners').upsert([
+    { user_id: myUserId, partner_id: trimmed },
+    { user_id: trimmed, partner_id: myUserId },
+  ]);
+  if (linkErr) throw linkErr;
+
+  await pullFromCloud(myUserId);
+  return (targetProfile.name as string) || 'Partner';
+}

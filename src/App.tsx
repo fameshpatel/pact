@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ShieldCheck } from 'lucide-react';
+import { Cloud, ShieldCheck } from 'lucide-react';
 import {
   db,
   ensureUserProfile,
@@ -15,8 +15,17 @@ import { SquadView } from './components/SquadView';
 import { HabitModal } from './components/HabitModal';
 import { WagerModal } from './components/WagerModal';
 import { SyncModal } from './components/SyncModal';
+import { AuthModal } from './components/AuthModal';
 import { p2pManager } from './sync/p2p';
 import { applyIncomingSyncPayload, decodeSyncInput } from './sync/delta';
+import {
+  getCurrentCloudUser,
+  pullFromCloud,
+  pushAllToCloud,
+  signOutCloud,
+  type CloudUser,
+} from './sync/cloud';
+import { isSupabaseConfigured } from './sync/supabaseConfig';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('today');
@@ -27,6 +36,8 @@ export const App: React.FC = () => {
     open: boolean;
     partnerId?: string;
   }>({ open: false });
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
 
   const profile = useLiveQuery(() => db.profile.toCollection().first(), []);
@@ -35,7 +46,41 @@ export const App: React.FC = () => {
   const partners = useLiveQuery(() => db.partners.orderBy('linkedAt').toArray(), []) ?? [];
   const wagers = useLiveQuery(() => db.wagers.orderBy('createdAt').reverse().toArray(), []) ?? [];
 
+  const triggerAutoSync = async (overrideUserId?: string) => {
+    const uid = overrideUserId ?? cloudUser?.id;
+    if (uid) {
+      try {
+        await pushAllToCloud(uid);
+        await pullFromCloud(uid);
+      } catch {
+        // Ignore offline cloud sync errors
+      }
+    }
+    const currentPartners = await db.partners.toArray();
+    if (currentPartners.length > 0) {
+      void p2pManager.syncAllPartnersSilent(currentPartners.map((p) => p.id));
+    }
+  };
+
   useEffect(() => {
+    getCurrentCloudUser().then((user) => {
+      if (user) {
+        setCloudUser(user);
+        void triggerAutoSync(user.id);
+      }
+    });
+
+    let wasReady = false;
+    const unsubscribe = p2pManager.subscribe(() => {
+      const { status } = p2pManager.getStatus();
+      if (status === 'ready' && !wasReady) {
+        wasReady = true;
+        void triggerAutoSync();
+      } else if (status !== 'ready') {
+        wasReady = false;
+      }
+    });
+
     ensureUserProfile().then((prof) => {
       p2pManager.init(prof.id);
       p2pManager.setOnSyncReceived((msg) => {
@@ -44,6 +89,18 @@ export const App: React.FC = () => {
       });
     });
     settleExpiredWagers();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void triggerAutoSync();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, []);
 
   // Auto-import #sync=... URL hash when opened from QR scan or shared link
@@ -54,7 +111,7 @@ export const App: React.FC = () => {
         const payload = decodeSyncInput(hash);
         applyIncomingSyncPayload(payload).then((res) => {
           setBanner(
-            `Synced ${res.checkInsSynced} check-ins from ${res.partnerName}!`
+            `Synced ${res.checkInsSynced} check-ins & ${res.wagersSynced} wagers from ${res.partnerName}!`
           );
           window.history.replaceState(null, '', window.location.pathname);
           setActiveTab('squad');
@@ -71,10 +128,12 @@ export const App: React.FC = () => {
 
   const handleSaveHabit = async (habit: Habit) => {
     await db.habits.put(habit);
+    void triggerAutoSync();
   };
 
   const handleSaveWager = async (wager: Wager) => {
     await db.wagers.put(wager);
+    void triggerAutoSync();
   };
 
   if (!profile) {
@@ -103,10 +162,21 @@ export const App: React.FC = () => {
               Local-First
             </span>
           </div>
-          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400/90">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Zero-Server
-          </span>
+          {isSupabaseConfigured() ? (
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] text-cyan-300 hover:bg-white/[0.08]"
+            >
+              <Cloud className="h-3.5 w-3.5" />
+              {cloudUser ? 'Cloud Synced' : 'Sign In'}
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400/90">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Zero-Server
+            </span>
+          )}
         </header>
 
         {banner && (
@@ -124,6 +194,7 @@ export const App: React.FC = () => {
               setEditingHabit(null);
               setHabitModalOpen(true);
             }}
+            onAfterCheckIn={() => void triggerAutoSync()}
           />
         )}
 
@@ -156,9 +227,16 @@ export const App: React.FC = () => {
           <SquadView
             profile={profile}
             partners={partners}
+            cloudUser={cloudUser}
             onOpenSync={(partnerId) =>
               setSyncModalState({ open: true, partnerId })
             }
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onCloudSyncNow={() => triggerAutoSync()}
+            onCloudSignOut={async () => {
+              await signOutCloud();
+              setCloudUser(null);
+            }}
           />
         )}
       </div>
@@ -196,6 +274,17 @@ export const App: React.FC = () => {
           partners={partners}
           initialPartnerId={syncModalState.partnerId}
           onClose={() => setSyncModalState({ open: false })}
+        />
+      )}
+
+      {authModalOpen && (
+        <AuthModal
+          onSuccess={(user) => {
+            setCloudUser(user);
+            setBanner(`Signed in as ${user.email}`);
+            window.setTimeout(() => setBanner(null), 3500);
+          }}
+          onClose={() => setAuthModalOpen(false)}
         />
       )}
     </div>
