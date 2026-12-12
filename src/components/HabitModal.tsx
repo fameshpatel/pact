@@ -237,6 +237,19 @@ export const HabitModal: React.FC<HabitModalProps> = ({
                 Quick Templates (optional)
               </label>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setName('');
+                    setIcon('✨');
+                    setColor('emerald');
+                    setPresetsText('');
+                    setMetricFields([]);
+                  }}
+                  className="rounded-full border border-white/[0.08] bg-[#0B0F17] px-3 py-1 text-xs text-slate-200 hover:border-emerald-500/40"
+                >
+                  ✨ Blank
+                </button>
                 {HABIT_TEMPLATES.map((tpl) => (
                   <button
                     key={tpl.name}

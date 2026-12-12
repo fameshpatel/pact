@@ -175,7 +175,9 @@ export async function pushAllToCloud(userId: string): Promise<void> {
   const myWagers = wagers.filter(
     (w) =>
       !deletedWagerSet.has(w.id) &&
-      (w.challengerId === userId || w.opponentId === userId)
+      (w.challengerId === userId ||
+        w.opponentId === userId ||
+        w.extraParticipants?.some((ep) => ep.id === userId))
   );
   if (myWagers.length > 0) {
     const updatedWagers = await Promise.all(
@@ -242,11 +244,10 @@ export async function pullFromCloud(userId: string): Promise<void> {
     await db.checkIns.bulkPut(ciRows.map((r) => r.data as CheckIn));
   }
 
-  // 4. Wagers (as challenger or opponent) + remove wagers deleted in cloud
+  // 4. Wagers (as challenger, opponent, or extra participant) + remove deleted
   const { data: wagerRows, error: wagerErr } = await supabase
     .from('pact_wagers')
-    .select('data')
-    .or(`challenger_id.eq.${userId},opponent_id.eq.${userId}`);
+    .select('data');
   if (!wagerErr && wagerRows) {
     const deletedSet = new Set(getDeletedWagerIds());
     const cloudWagers = (wagerRows.map((r) => r.data as Wager)).filter(
@@ -258,9 +259,13 @@ export async function pullFromCloud(userId: string): Promise<void> {
     }
     const localWagers = await db.wagers.toArray();
     for (const lw of localWagers) {
+      const isParticipant =
+        lw.challengerId === userId ||
+        lw.opponentId === userId ||
+        lw.extraParticipants?.some((ep) => ep.id === userId);
       if (
         !lw.id.startsWith('demo-') &&
-        (lw.challengerId === userId || lw.opponentId === userId) &&
+        isParticipant &&
         !cloudIds.has(lw.id)
       ) {
         await db.wagers.delete(lw.id);

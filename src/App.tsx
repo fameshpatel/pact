@@ -13,13 +13,14 @@ import { HeatmapsView } from './components/HeatmapsView';
 import { WagersView } from './components/WagersView';
 import { SquadView } from './components/SquadView';
 import { HabitModal } from './components/HabitModal';
-import { WagerModal } from './components/WagerModal';
+import { WagerModal, type WagerSaveOptions } from './components/WagerModal';
 import { SyncModal } from './components/SyncModal';
 import { AuthModal } from './components/AuthModal';
 import { TutorialModal } from './components/TutorialModal';
 import { p2pManager } from './sync/p2p';
 import { applyIncomingSyncPayload, decodeSyncInput } from './sync/delta';
 import { getWagerCheckpoints } from './utils/wagerCheckpoints';
+import { generateId } from './utils/crypto';
 import {
   dismissNudge,
   getCurrentCloudUser,
@@ -251,7 +252,30 @@ export const App: React.FC = () => {
     void triggerAutoSync();
   };
 
-  const handleSaveWager = async (wager: Wager) => {
+  const handleSaveWager = async (wager: Wager, options?: WagerSaveOptions) => {
+    if (options?.createPrivateHabit) {
+      const cleanName = wager.habitName.replace(/\s*\(Private\)$/i, '').toLowerCase();
+      const existingMatch = habits.find(
+        (h) =>
+          h.name.replace(/\s*\(Private\)$/i, '').toLowerCase() === cleanName
+      );
+      if (!existingMatch) {
+        const newPrivateHabit: Habit = {
+          id: generateId('habit'),
+          name: wager.habitName,
+          icon: wager.icon ?? '⚡',
+          color: options.habitColor ?? 'cyan',
+          weeklyGoal: wager.targetPerWeek,
+          geofence: null,
+          isPrivate: true,
+          metricFields: wager.metricFields,
+          unit: wager.metricFields?.[0]?.unit,
+          presets: wager.presets,
+          createdAt: Date.now(),
+        };
+        await db.habits.put(newPrivateHabit);
+      }
+    }
     await db.wagers.put(wager);
     if (cloudUser?.id) {
       await pushAllToCloud(cloudUser.id).catch(() => {});
@@ -460,6 +484,7 @@ export const App: React.FC = () => {
         {activeTab === 'wagers' && (
           <WagersView
             profile={profile}
+            habits={habits}
             wagers={wagers}
             checkIns={checkIns}
             partners={partners}
@@ -471,6 +496,7 @@ export const App: React.FC = () => {
               setEditingWager(wager);
               setWagerModalOpen(true);
             }}
+            onAfterMutate={() => void triggerAutoSync()}
           />
         )}
 

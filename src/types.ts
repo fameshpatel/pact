@@ -123,6 +123,9 @@ export interface Wager {
   id: string;
   title: string;
   habitName: string;
+  icon?: string;
+  metricFields?: MetricField[];
+  presets?: string[];
   targetPerWeek: number;
   durationDays: number;
   startDate: string; // YYYY-MM-DD
@@ -132,6 +135,7 @@ export interface Wager {
   challengerName: string;
   opponentId: string;
   opponentName: string;
+  extraParticipants?: Array<{ id: string; name: string }>;
   status: 'active' | 'completed';
   settlementInterval?: SettlementInterval;
   optedInPrivateUserIds?: string[];

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Award, Bell, Clock, Edit3, Lock, Plus, Swords, Trash2, Trophy } from 'lucide-react';
-import type { CheckIn, Partner, UserProfile, Wager } from '../types';
+import { Award, Bell, Clock, Edit3, Lock, Plus, ShieldCheck, Swords, Trash2, Trophy, UserPlus } from 'lucide-react';
+import type { CheckIn, Habit, Partner, UserProfile, Wager } from '../types';
 import { daysBetween, toDateKey } from '../utils/dates';
 import { getWagerCheckpoints } from '../utils/wagerCheckpoints';
 import {
@@ -11,26 +11,32 @@ import {
 } from '../db/database';
 import { pushAllToCloud } from '../sync/cloud';
 import { ConfirmModal } from './ConfirmModal';
+import { CheckInModal } from './CheckInModal';
 
 interface WagersViewProps {
   profile: UserProfile;
+  habits: Habit[];
   wagers: Wager[];
   checkIns: CheckIn[];
   partners: Partner[];
   onNewWager: () => void;
   onEditWager: (wager: Wager) => void;
+  onAfterMutate?: () => void;
 }
 
 export const WagersView: React.FC<WagersViewProps> = ({
   profile,
+  habits,
   wagers,
   checkIns,
   partners,
   onNewWager,
   onEditWager,
+  onAfterMutate,
 }) => {
   const todayKey = toDateKey();
   const [confirmDeleteWager, setConfirmDeleteWager] = useState<Wager | null>(null);
+  const [checkInWager, setCheckInWager] = useState<Wager | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [notifPermission, setNotifPermission] = useState<string>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
@@ -181,22 +187,27 @@ export const WagersView: React.FC<WagersViewProps> = ({
           </div>
         ) : (
           activeWagers.map((w) => {
-            const myCount = countParticipantCheckIns(w, w.challengerId);
-            const oppCount = countParticipantCheckIns(w, w.opponentId);
             const targetTotal = Math.max(
               1,
               Math.ceil((w.durationDays / 7) * w.targetPerWeek)
             );
-            const myPct = Math.min(100, Math.round((myCount / targetTotal) * 100));
-            const oppPct = Math.min(100, Math.round((oppCount / targetTotal) * 100));
             const daysLeft = Math.max(0, daysBetween(todayKey, w.endDate) + 1);
 
+            const participants = [
+              { id: w.challengerId, name: w.challengerName },
+              { id: w.opponentId, name: w.opponentName },
+              ...(w.extraParticipants ?? []),
+            ].map((p) => {
+              const count = countParticipantCheckIns(w, p.id);
+              const pct = Math.min(100, Math.round((count / targetTotal) * 100));
+              return { ...p, count, pct };
+            });
+
+            const sorted = [...participants].sort((a, b) => b.count - a.count);
             const leaderText =
-              myCount > oppCount
-                ? `${w.challengerName} leads (+${myCount - oppCount})`
-                : oppCount > myCount
-                ? `${w.opponentName} leads (+${oppCount - myCount})`
-                : 'Tied head-to-head';
+              sorted.length >= 2 && sorted[0].count > sorted[1].count
+                ? `${sorted[0].name} leads (+${sorted[0].count - sorted[1].count})`
+                : 'Tied at the top';
 
             return (
               <div
@@ -220,6 +231,14 @@ export const WagersView: React.FC<WagersViewProps> = ({
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
+                      onClick={() => setCheckInWager(w)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-2.5 py-1.5 text-[11px] font-semibold text-slate-950 shadow-sm active:scale-95"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Check In
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => onEditWager(w)}
                       className="rounded-lg p-1.5 text-slate-400 hover:text-white"
                       aria-label="Edit wager"
@@ -237,46 +256,55 @@ export const WagersView: React.FC<WagersViewProps> = ({
                   </div>
                 </div>
 
-                {/* Side-by-Side Comparison Bars */}
+                {/* Multi-Participant Comparison Bars */}
                 <div className="mt-4 space-y-3 rounded-2xl border border-white/[0.06] bg-[#0B0F17]/80 p-3.5">
-                  <div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-emerald-300">
-                        {w.challengerName}
-                      </span>
-                      <span className="font-mono text-slate-300">
-                        {myCount} / {targetTotal}
-                      </span>
+                  {participants.map((p, idx) => (
+                    <div key={p.id}>
+                      <div className="flex items-center justify-between text-xs">
+                        <span
+                          className={`font-semibold ${
+                            idx === 0
+                              ? 'text-emerald-300'
+                              : idx === 1
+                              ? 'text-amber-300'
+                              : 'text-cyan-300'
+                          }`}
+                        >
+                          {p.name}
+                        </span>
+                        <span className="font-mono text-slate-300">
+                          {p.count} / {targetTotal}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            idx === 0
+                              ? 'bg-gradient-to-r from-emerald-500 to-cyan-400'
+                              : idx === 1
+                              ? 'bg-gradient-to-r from-amber-500 to-orange-400'
+                              : 'bg-gradient-to-r from-cyan-500 to-violet-400'
+                          }`}
+                          style={{ width: `${p.pct}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-500"
-                        style={{ width: `${myPct}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-amber-300">
-                        {w.opponentName}
-                      </span>
-                      <span className="font-mono text-slate-300">
-                        {oppCount} / {targetTotal}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-500"
-                        style={{ width: `${oppPct}%` }}
-                      />
-                    </div>
-                  </div>
+                  ))}
                 </div>
 
-                <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                   <span className="font-medium text-slate-200">{leaderText}</span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {partners.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => onEditWager(w)}
+                        className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-[#0B0F17] px-2 py-0.5 text-[10px] font-medium text-cyan-300 hover:border-cyan-400/40"
+                      >
+                        <UserPlus className="h-2.5 w-2.5" />
+                        Add Friend
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleTogglePrivateOptIn(w)}
@@ -412,6 +440,44 @@ export const WagersView: React.FC<WagersViewProps> = ({
           </div>
         )}
       </div>
+      {checkInWager && (() => {
+        const cleanWagerHabit = checkInWager.habitName
+          .replace(/\s*\(Private\)$/i, '')
+          .toLowerCase();
+        const matchedHabit =
+          habits.find(
+            (h) =>
+              h.name.replace(/\s*\(Private\)$/i, '').toLowerCase() ===
+              cleanWagerHabit
+          ) ?? null;
+
+        return (
+          <CheckInModal
+            profile={profile}
+            title={checkInWager.habitName}
+            icon={checkInWager.icon ?? matchedHabit?.icon ?? '⚔️'}
+            habit={matchedHabit}
+            matchingWagers={[checkInWager]}
+            defaultSavePrivate={Boolean(matchedHabit?.isPrivate ?? true)}
+            defaultCountWager
+            metricFields={
+              checkInWager.metricFields && checkInWager.metricFields.length > 0
+                ? checkInWager.metricFields
+                : matchedHabit?.metricFields ?? []
+            }
+            presets={checkInWager.presets ?? matchedHabit?.presets ?? []}
+            coords={null}
+            elapsedMinutes={null}
+            onSuccess={(msg) => {
+              onAfterMutate?.();
+              setStatusToast(msg);
+              window.setTimeout(() => setStatusToast(null), 3200);
+            }}
+            onClose={() => setCheckInWager(null)}
+          />
+        );
+      })()}
+
       {confirmDeleteWager && (
         <ConfirmModal
           title={`Delete "${confirmDeleteWager.title}"?`}
