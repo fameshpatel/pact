@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Cloud,
@@ -16,10 +16,18 @@ import {
   Trash2,
   Upload,
   UserPlus,
+  X,
 } from 'lucide-react';
 import type { Partner, UserProfile } from '../types';
 import { isSupabaseConfigured } from '../sync/supabaseConfig';
-import { linkPartnerByAccountId, type CloudUser } from '../sync/cloud';
+import {
+  acceptFriendRequest,
+  declineFriendRequest,
+  getIncomingFriendRequests,
+  linkPartnerByAccountId,
+  type CloudUser,
+  type FriendRequest,
+} from '../sync/cloud';
 import {
   clearAllData,
   exportBackupJson,
@@ -60,15 +68,34 @@ export const SquadView: React.FC<SquadViewProps> = ({
   const [partnerIdInput, setPartnerIdInput] = useState('');
   const [cloudMsg, setCloudMsg] = useState<string | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
+  const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const supabaseReady = isSupabaseConfigured();
+
+  const refreshRequests = async () => {
+    if (!cloudUser) {
+      setFriendRequests([]);
+      return;
+    }
+    try {
+      const reqs = await getIncomingFriendRequests(cloudUser.id);
+      setFriendRequests(reqs);
+    } catch {
+      // ignore offline
+    }
+  };
+
+  useEffect(() => {
+    void refreshRequests();
+  }, [cloudUser?.id]);
 
   const handleCloudSync = async () => {
     setSyncingCloud(true);
     setCloudMsg(null);
     try {
       await onCloudSyncNow();
+      await refreshRequests();
       setCloudMsg('Cloud sync complete!');
     } catch (err) {
       setCloudMsg(err instanceof Error ? err.message : 'Cloud sync failed.');
@@ -88,11 +115,29 @@ export const SquadView: React.FC<SquadViewProps> = ({
         partnerIdInput
       );
       setPartnerIdInput('');
-      setCloudMsg(`Linked with ${partnerName}!`);
+      setCloudMsg(`Friend request sent to ${partnerName}!`);
     } catch (err) {
       setCloudMsg(err instanceof Error ? err.message : 'Could not link partner.');
     }
     window.setTimeout(() => setCloudMsg(null), 3500);
+  };
+
+  const handleAcceptRequest = async (req: FriendRequest) => {
+    if (!cloudUser) return;
+    await acceptFriendRequest(cloudUser.id, req.requesterId);
+    setFriendRequests((prev) =>
+      prev.filter((r) => r.requesterId !== req.requesterId)
+    );
+    setCloudMsg(`Accepted ${req.name}!`);
+    window.setTimeout(() => setCloudMsg(null), 3000);
+  };
+
+  const handleDeclineRequest = async (req: FriendRequest) => {
+    if (!cloudUser) return;
+    await declineFriendRequest(cloudUser.id, req.requesterId);
+    setFriendRequests((prev) =>
+      prev.filter((r) => r.requesterId !== req.requesterId)
+    );
   };
 
   const handleSaveName = async () => {
@@ -319,9 +364,45 @@ export const SquadView: React.FC<SquadViewProps> = ({
                 type="submit"
                 className="rounded-xl bg-white/[0.08] px-3 py-2 text-xs font-semibold text-white hover:bg-white/[0.14]"
               >
-                Add Friend
+                Send Request
               </button>
             </form>
+
+            {friendRequests.length > 0 && (
+              <div className="space-y-2 border-t border-white/[0.06] pt-2.5">
+                <div className="text-[11px] font-semibold text-amber-300">
+                  Incoming Friend Requests ({friendRequests.length})
+                </div>
+                {friendRequests.map((req) => (
+                  <div
+                    key={req.requesterId}
+                    className="flex items-center justify-between rounded-xl border border-amber-500/20 bg-[#0B0F17] px-3 py-2 text-xs"
+                  >
+                    <span className="truncate font-medium text-white">
+                      {req.avatarEmoji} {req.name}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleAcceptRequest(req)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950"
+                      >
+                        <Check className="h-3 w-3" />
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeclineRequest(req)}
+                        className="rounded-lg border border-white/[0.08] p-1 text-slate-400 hover:text-rose-300"
+                        aria-label="Decline request"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

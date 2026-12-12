@@ -8,6 +8,13 @@ export interface CloudUser {
   email: string;
 }
 
+export interface FriendRequest {
+  requesterId: string;
+  name: string;
+  avatarEmoji: string;
+  createdAt: string;
+}
+
 export async function getCurrentCloudUser(): Promise<CloudUser | null> {
   const supabase = getSupabaseClient();
   if (!supabase) return null;
@@ -215,14 +222,21 @@ export async function pullFromCloud(userId: string): Promise<void> {
     await db.wagers.bulkPut(wagerRows.map((r) => r.data as Wager));
   }
 
-  // 5. Partners + their recent check-ins
+  // 5. Accepted partners + their recent check-ins
   const { data: partnerLinks } = await supabase
     .from('pact_partners')
-    .select('partner_id')
-    .eq('user_id', userId);
+    .select('user_id, partner_id')
+    .eq('status', 'accepted')
+    .or(`user_id.eq.${userId},partner_id.eq.${userId}`);
 
   if (partnerLinks && partnerLinks.length > 0) {
-    const partnerIds = partnerLinks.map((p) => p.partner_id as string);
+    const partnerIds = Array.from(
+      new Set(
+        partnerLinks.map((p) =>
+          p.user_id === userId ? (p.partner_id as string) : (p.user_id as string)
+        )
+      )
+    );
     const cutoff = addDays(toDateKey(), -120);
 
     const [{ data: partnerProfiles }, { data: partnerCheckIns }] =
@@ -258,6 +272,37 @@ export async function pullFromCloud(userId: string): Promise<void> {
   }
 }
 
+export async function getIncomingFriendRequests(
+  myUserId: string
+): Promise<FriendRequest[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+
+  const { data: pendingRows } = await supabase
+    .from('pact_partners')
+    .select('user_id, created_at')
+    .eq('partner_id', myUserId)
+    .eq('status', 'pending');
+
+  if (!pendingRows || pendingRows.length === 0) return [];
+
+  const requesterIds = pendingRows.map((r) => r.user_id as string);
+  const { data: profiles } = await supabase
+    .from('pact_profiles')
+    .select('id, name, avatar_emoji')
+    .in('id', requesterIds);
+
+  return pendingRows.map((row) => {
+    const prof = (profiles ?? []).find((p) => p.id === row.user_id);
+    return {
+      requesterId: row.user_id as string,
+      name: (prof?.name as string) || 'Friend',
+      avatarEmoji: (prof?.avatar_emoji as string) || '🤝',
+      createdAt: row.created_at as string,
+    };
+  });
+}
+
 export async function linkPartnerByAccountId(
   myUserId: string,
   partnerUserId: string
@@ -270,23 +315,71 @@ export async function linkPartnerByAccountId(
     throw new Error('Enter a valid partner Account ID.');
   }
 
-  const { data: targetProfile, error: profErr } = await supabase
-    .from('pact_profiles')
-    .select('id, name')
-    .eq('id', trimmed)
-    .maybeSingle();
-
+  const { data: profiles, error: profErr } = await supabase.rpc(
+    'lookup_profile_by_id',
+    { target_id: trimmed }
+  );
   if (profErr) throw profErr;
+
+  const targetProfile = Array.isArray(profiles) ? profiles[0] : profiles;
   if (!targetProfile) {
     throw new Error('No account found with that ID. Have them sign in first.');
   }
 
-  const { error: linkErr } = await supabase.from('pact_partners').upsert([
-    { user_id: myUserId, partner_id: trimmed },
-    { user_id: trimmed, partner_id: myUserId },
-  ]);
+  const { data: existing } = await supabase
+    .from('pact_partners')
+    .select('status')
+    .or(
+      `and(user_id.eq.${myUserId},partner_id.eq.${trimmed}),and(user_id.eq.${trimmed},partner_id.eq.${myUserId})`
+    )
+    .maybeSingle();
+
+  if (existing?.status === 'accepted') {
+    await pullFromCloud(myUserId);
+    return (targetProfile.name as string) || 'Partner';
+  }
+  if (existing?.status === 'pending') {
+    throw new Error('Friend request already pending.');
+  }
+
+  const { error: linkErr } = await supabase.from('pact_partners').insert({
+    user_id: myUserId,
+    partner_id: trimmed,
+    status: 'pending',
+  });
   if (linkErr) throw linkErr;
 
-  await pullFromCloud(myUserId);
   return (targetProfile.name as string) || 'Partner';
+}
+
+export async function acceptFriendRequest(
+  myUserId: string,
+  requesterId: string
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  const { error } = await supabase
+    .from('pact_partners')
+    .update({ status: 'accepted' })
+    .eq('user_id', requesterId)
+    .eq('partner_id', myUserId);
+  if (error) throw error;
+
+  await pullFromCloud(myUserId);
+}
+
+export async function declineFriendRequest(
+  myUserId: string,
+  requesterId: string
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  const { error } = await supabase
+    .from('pact_partners')
+    .delete()
+    .eq('user_id', requesterId)
+    .eq('partner_id', myUserId);
+  if (error) throw error;
 }
