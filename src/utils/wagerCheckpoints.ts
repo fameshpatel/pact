@@ -50,7 +50,8 @@ export function getWagerCheckpoints(
         shouldCountCheckInForWager(
           c,
           wager.habitName,
-          wager.optedInPrivateUserIds
+          wager.optedInPrivateUserIds,
+          wager.id
         )
     ).length;
 

@@ -247,9 +247,13 @@ export async function restoreDeletedWager(wagerId: string): Promise<Wager | null
 export function shouldCountCheckInForWager(
   c: CheckIn,
   wagerHabitName: string,
-  optedInPrivateUserIds?: string[]
+  optedInPrivateUserIds?: string[],
+  wagerId?: string
 ): boolean {
   if (c.excludeFromWagers) return false;
+  if (c.targetWagerIds && wagerId && !c.targetWagerIds.includes(wagerId)) {
+    return false;
+  }
   const normalizedCheckInHabit = c.habitName
     .replace(/\s*\(Private\)$/i, '')
     .toLowerCase();
@@ -285,7 +289,8 @@ export async function computeLocalWagerCount(
       shouldCountCheckInForWager(
         c,
         wager.habitName,
-        wager.optedInPrivateUserIds
+        wager.optedInPrivateUserIds,
+        wager.id
       )
   ).length;
 }
@@ -310,7 +315,8 @@ export async function getWagerProgress(wager: Wager, localUserId: string) {
         shouldCountCheckInForWager(
           c,
           wager.habitName,
-          wager.optedInPrivateUserIds
+          wager.optedInPrivateUserIds,
+          wager.id
         )
       );
     }).length;

@@ -63,8 +63,8 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
   const [note, setNote] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [saveToPrivate, setSaveToPrivate] = useState(defaultSavePrivate);
-  const [countInWager, setCountInWager] = useState(
-    matchingWagers.length > 0 ? defaultCountWager : false
+  const [selectedWagerIds, setSelectedWagerIds] = useState<string[]>(() =>
+    defaultCountWager ? matchingWagers.map((w) => w.id) : []
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,8 +158,8 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
       });
 
       const isPrivateLog = saveToPrivate;
-      const includeInWagers = countInWager;
-      const excludeFromWagers = !countInWager;
+      const includeInWagers = selectedWagerIds.length > 0;
+      const excludeFromWagers = selectedWagerIds.length === 0;
 
       const entry: CheckIn = {
         id: generateId('ci'),
@@ -177,6 +177,8 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
         isPrivate: isPrivateLog,
         includeInWagers: includeInWagers || undefined,
         excludeFromWagers: excludeFromWagers || undefined,
+        targetWagerIds:
+          selectedWagerIds.length > 0 ? selectedWagerIds : undefined,
         note: note.trim() || undefined,
         photoDataUrl,
         geo: geoProof,
@@ -470,21 +472,58 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
             </label>
 
             {matchingWagers.length > 0 && (
-              <label className="flex items-center justify-between text-xs text-slate-200">
-                <span className="flex items-center gap-2">
-                  <Swords className="h-3.5 w-3.5 text-amber-400" />
-                  Count toward Wager ({matchingWagers[0].title})
-                </span>
-                <input
-                  type="checkbox"
-                  checked={countInWager}
-                  onChange={(e) => setCountInWager(e.target.checked)}
-                  className="h-4 w-4 accent-amber-500"
-                />
-              </label>
+              <div className="space-y-1.5 border-t border-white/[0.06] pt-2">
+                <div className="text-[11px] font-medium text-amber-300">
+                  Count toward specific wager(s):
+                </div>
+                {matchingWagers.map((mw) => {
+                  const checked = selectedWagerIds.includes(mw.id);
+                  const counts = [
+                    { name: mw.challengerName, count: mw.participantCounts?.[mw.challengerId] ?? 0 },
+                    { name: mw.opponentName, count: mw.participantCounts?.[mw.opponentId] ?? 0 },
+                    ...(mw.extraParticipants ?? []).map((ep) => ({
+                      name: ep.name,
+                      count: mw.participantCounts?.[ep.id] ?? 0,
+                    })),
+                  ].sort((a, b) => b.count - a.count);
+                  const top = counts[0];
+                  return (
+                    <label
+                      key={mw.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-[#131A26]/70 px-2.5 py-2 text-xs text-slate-200"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 truncate font-medium">
+                          <Swords className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          <span className="truncate">{mw.title}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          vs {mw.opponentName}
+                          {mw.extraParticipants?.length
+                            ? ` +${mw.extraParticipants.length}`
+                            : ''}
+                          {top ? ` · Top: ${top.name} (${top.count})` : ''}
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setSelectedWagerIds((prev) =>
+                            checked
+                              ? prev.filter((id) => id !== mw.id)
+                              : [...prev, mw.id]
+                          )
+                        }
+                        className="h-4 w-4 shrink-0 accent-amber-500"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
             )}
 
-            {!saveToPrivate && !countInWager && (
+            {!saveToPrivate && selectedWagerIds.length === 0 && (
               <p className="text-[11px] text-slate-400">
                 Saved as a general public habit log only.
               </p>

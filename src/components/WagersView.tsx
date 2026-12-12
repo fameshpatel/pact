@@ -61,7 +61,8 @@ export const WagersView: React.FC<WagersViewProps> = ({
         shouldCountCheckInForWager(
           c,
           wager.habitName,
-          wager.optedInPrivateUserIds
+          wager.optedInPrivateUserIds,
+          wager.id
         )
       );
     }).length;
@@ -204,6 +205,7 @@ export const WagersView: React.FC<WagersViewProps> = ({
             });
 
             const sorted = [...participants].sort((a, b) => b.count - a.count);
+            const topParticipant = sorted[0];
             const leaderText =
               sorted.length >= 2 && sorted[0].count > sorted[1].count
                 ? `${sorted[0].name} leads (+${sorted[0].count - sorted[1].count})`
@@ -223,6 +225,12 @@ export const WagersView: React.FC<WagersViewProps> = ({
                       <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
                         {w.habitName} · {w.targetPerWeek}x/wk
                       </span>
+                      {topParticipant && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          <Trophy className="h-2.5 w-2.5" />
+                          Top: {topParticipant.name} ({topParticipant.count})
+                        </span>
+                      )}
                     </div>
                     <p className="mt-1 text-xs text-emerald-300 font-medium">
                       Stakes: {w.stakes}
@@ -458,7 +466,7 @@ export const WagersView: React.FC<WagersViewProps> = ({
             icon={checkInWager.icon ?? matchedHabit?.icon ?? '⚔️'}
             habit={matchedHabit}
             matchingWagers={[checkInWager]}
-            defaultSavePrivate={Boolean(matchedHabit?.isPrivate ?? true)}
+            defaultSavePrivate={Boolean(matchedHabit?.isPrivate)}
             defaultCountWager
             metricFields={
               checkInWager.metricFields && checkInWager.metricFields.length > 0

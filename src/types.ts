@@ -91,6 +91,7 @@ export interface CheckIn {
   isPrivate?: boolean;
   includeInWagers?: boolean;
   excludeFromWagers?: boolean;
+  targetWagerIds?: string[];
   note?: string;
   photoDataUrl?: string;
   geo: GeoProof | null;
