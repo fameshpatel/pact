@@ -377,7 +377,12 @@ export const SquadView: React.FC<SquadViewProps> = ({
         ) : (
           <div className="space-y-3">
             <div className="flex items-center justify-between rounded-2xl border border-white/[0.06] bg-[#0B0F17]/70 px-3 py-2 text-xs">
-              <span className="truncate text-slate-200">{cloudUser.email}</span>
+              <div className="min-w-0 pr-2">
+                <div className="truncate text-slate-200">{cloudUser.email}</div>
+                <div className="truncate font-mono text-[10px] text-cyan-400">
+                  ID: {cloudUser.id}
+                </div>
+              </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"

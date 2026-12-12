@@ -127,7 +127,7 @@ export async function pushAllToCloud(userId: string): Promise<void> {
     .filter((h) => !h.archived && !h.isPrivate)
     .map((h) => ({ id: h.id, name: h.name, icon: h.icon, color: h.color }));
 
-  await supabase.from('pact_profiles').upsert({
+  const { error: profErr } = await supabase.from('pact_profiles').upsert({
     id: userId,
     name: profile.name,
     avatar_emoji: profile.avatarEmoji,
@@ -135,6 +135,7 @@ export async function pushAllToCloud(userId: string): Promise<void> {
     current_streak: calculateStreak(checkIns),
     updated_at: new Date().toISOString(),
   });
+  if (profErr) throw profErr;
 
   if (habits.length > 0) {
     await supabase.from('pact_habits').upsert(
