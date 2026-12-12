@@ -22,6 +22,7 @@ export interface Habit {
   icon: string;
   color: HabitColor;
   weeklyGoal: number;
+  activeDays?: number[]; // 0 (Sun) - 6 (Sat); omitted/empty means all days
   geofence: GeofenceConfig | null;
   requirePhoto?: boolean;
   isPrivate?: boolean;

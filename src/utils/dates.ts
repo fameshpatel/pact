@@ -73,21 +73,58 @@ export function buildHeatmapWeeks(totalDays: 90 | 365): string[][] {
 }
 
 /**
- * Calculates current active streak (consecutive days up to today or yesterday).
+ * Calculates current active streak (consecutive active days up to today or yesterday).
+ * If activeDays (0..6) is provided, unscheduled rest days do not break the streak.
  */
-export function calculateStreak(checkIns: CheckIn[]): number {
+export function calculateStreak(
+  checkIns: CheckIn[],
+  activeDays?: number[]
+): number {
   if (checkIns.length === 0) return 0;
   const dates = new Set(checkIns.map((c) => c.dateKey));
   const todayKey = toDateKey();
   const yesterdayKey = addDays(todayKey, -1);
 
-  let cursor = dates.has(todayKey) ? todayKey : dates.has(yesterdayKey) ? yesterdayKey : null;
+  const isScheduled = (dKey: string): boolean => {
+    if (!activeDays || activeDays.length === 0 || activeDays.length === 7) {
+      return true;
+    }
+    const [y, m, d] = dKey.split('-').map(Number);
+    const day = new Date(y, m - 1, d).getDay();
+    return activeDays.includes(day);
+  };
+
+  // Start from today if checked in, otherwise walk back from yesterday skipping rest days
+  let cursor: string | null = dates.has(todayKey)
+    ? todayKey
+    : dates.has(yesterdayKey)
+    ? yesterdayKey
+    : null;
+
+  if (!cursor) {
+    // Check if yesterday was a rest day and user checked in on the most recent scheduled day
+    let probe = yesterdayKey;
+    for (let i = 0; i < 6; i++) {
+      if (dates.has(probe)) {
+        cursor = probe;
+        break;
+      }
+      if (isScheduled(probe)) break;
+      probe = addDays(probe, -1);
+    }
+  }
   if (!cursor) return 0;
 
   let streak = 0;
-  while (cursor && dates.has(cursor)) {
-    streak++;
-    cursor = addDays(cursor, -1);
+  for (let i = 0; i < 400 && cursor; i++) {
+    if (dates.has(cursor)) {
+      streak++;
+      cursor = addDays(cursor, -1);
+    } else if (!isScheduled(cursor)) {
+      cursor = addDays(cursor, -1);
+    } else {
+      break;
+    }
   }
   return streak;
 }

@@ -73,6 +73,12 @@ export const DayDetailDrawer: React.FC<DayDetailDrawerProps> = ({
                   </span>
                 </div>
 
+                {ci.note && (
+                  <p className="mt-2 rounded-xl bg-white/[0.03] px-3 py-2 text-xs text-slate-300">
+                    {ci.note}
+                  </p>
+                )}
+
                 {ci.photoDataUrl && (
                   <img
                     src={ci.photoDataUrl}

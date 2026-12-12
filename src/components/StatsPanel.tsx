@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { BarChart3, Flame, TrendingUp } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { BarChart3, Camera, Flame, TrendingUp, X } from 'lucide-react';
 import type { CheckIn, Habit } from '../types';
 import { addDays, calculateStreak, toDateKey } from '../utils/dates';
 
@@ -15,6 +15,7 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({
   selectedHabit,
 }) => {
   const todayKey = toDateKey();
+  const [zoomPhoto, setZoomPhoto] = useState<{ url: string; label: string } | null>(null);
 
   const stats = useMemo(() => {
     const uniqueDays = new Set(checkIns.map((c) => c.dateKey));
@@ -67,16 +68,21 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({
       .sort((a, b) => a.timestamp - b.timestamp)
       .slice(-24);
 
+    const photos = checkIns
+      .filter((c) => Boolean(c.photoDataUrl))
+      .sort((a, b) => b.timestamp - a.timestamp);
+
     return {
-      currentStreak: calculateStreak(checkIns),
+      currentStreak: calculateStreak(checkIns, selectedHabit?.activeDays),
       bestStreak,
       activeLast30,
       completion30Pct,
       weeklyBars,
       byWeekday,
       metricPoints,
+      photos,
     };
-  }, [checkIns, todayKey]);
+  }, [checkIns, todayKey, selectedHabit?.activeDays]);
 
   const maxWeekly = Math.max(1, ...stats.weeklyBars.map((b) => b.count));
   const maxWeekday = Math.max(1, ...stats.byWeekday);
@@ -262,6 +268,79 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({
           })}
         </div>
       </div>
+
+      {/* Progress Photo Gallery */}
+      {stats.photos.length > 0 && (
+        <div className="rounded-3xl border border-white/[0.08] bg-[#131A26] p-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-semibold text-white">
+              <Camera className="h-4 w-4 text-cyan-400" />
+              <span>Progress Photos ({stats.photos.length})</span>
+            </div>
+            <span className="text-[11px] text-slate-400">Tap to zoom</span>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
+            {stats.photos.slice(0, 12).map((ci) => (
+              <button
+                key={ci.id}
+                type="button"
+                onClick={() =>
+                  setZoomPhoto({
+                    url: ci.photoDataUrl!,
+                    label: `${ci.habitName} · ${ci.dateKey}${
+                      typeof ci.value === 'number' ? ` (${ci.value})` : ''
+                    }`,
+                  })
+                }
+                className="group relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0B0F17] text-left"
+              >
+                <img
+                  src={ci.photoDataUrl}
+                  alt={ci.habitName}
+                  className="h-32 w-full object-cover transition group-hover:scale-105"
+                />
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2.5 py-1.5 text-[10px] text-white">
+                  <div className="font-semibold truncate">{ci.habitName}</div>
+                  <div className="text-slate-300">
+                    {ci.dateKey}
+                    {typeof ci.value === 'number' ? ` · ${ci.value}` : ''}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {zoomPhoto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          onClick={() => setZoomPhoto(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-white/[0.1] bg-[#131A26] p-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-xs font-medium text-slate-200">
+                {zoomPhoto.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoomPhoto(null)}
+                className="rounded-full p-1 text-slate-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <img
+              src={zoomPhoto.url}
+              alt={zoomPhoto.label}
+              className="max-h-[70vh] w-full rounded-2xl bg-black object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

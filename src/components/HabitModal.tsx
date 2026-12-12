@@ -30,6 +30,11 @@ export const HabitModal: React.FC<HabitModalProps> = ({
     initialHabit?.color ?? 'emerald'
   );
   const [weeklyGoal, setWeeklyGoal] = useState(initialHabit?.weeklyGoal ?? 4);
+  const [activeDays, setActiveDays] = useState<number[]>(
+    initialHabit?.activeDays && initialHabit.activeDays.length > 0
+      ? initialHabit.activeDays
+      : [0, 1, 2, 3, 4, 5, 6]
+  );
 
   const [hasGeofence, setHasGeofence] = useState(Boolean(initialHabit?.geofence));
   const [zoneName, setZoneName] = useState(initialHabit?.geofence?.name ?? '');
@@ -43,7 +48,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({
     initialHabit?.geofence?.radiusMeters ?? 150
   );
   const [geoRequired, setGeoRequired] = useState(
-    initialHabit?.geofence?.required ?? true
+    initialHabit?.geofence?.required ?? false
   );
   const [requirePhoto, setRequirePhoto] = useState(
     initialHabit?.requirePhoto ?? false
@@ -111,6 +116,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({
         icon,
         color,
         weeklyGoal: Math.max(1, Math.min(7, Number(weeklyGoal) || 4)),
+        activeDays: activeDays.length === 7 ? undefined : activeDays,
         geofence,
         requirePhoto,
         isPrivate,
@@ -219,6 +225,40 @@ export const HabitModal: React.FC<HabitModalProps> = ({
             </div>
           </div>
 
+          {/* Scheduled Active Days (Rest days won't break streak) */}
+          <div>
+            <label className="block text-xs font-medium text-slate-400">
+              Scheduled Days (unselected = rest days)
+            </label>
+            <div className="mt-1.5 grid grid-cols-7 gap-1.5">
+              {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((lbl, idx) => {
+                const active = activeDays.includes(idx);
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() =>
+                      setActiveDays((prev) =>
+                        prev.includes(idx)
+                          ? prev.length > 1
+                            ? prev.filter((d) => d !== idx)
+                            : prev
+                          : [...prev, idx].sort()
+                      )
+                    }
+                    className={`rounded-xl border py-2 text-xs font-semibold transition ${
+                      active
+                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                        : 'border-white/[0.06] bg-[#0B0F17] text-slate-500'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Geofence Section */}
           <div className="rounded-2xl border border-white/[0.08] bg-[#0B0F17]/80 p-3.5">
             <div className="flex items-center justify-between">
@@ -322,7 +362,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({
                 <label className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-[#131A26]/70 px-3 py-2 text-xs">
                   <span className="flex items-center gap-1.5 text-slate-300">
                     <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-                    Geolock Required to Check In
+                    Strict Geolock (block check-in outside zone)
                   </span>
                   <input
                     type="checkbox"
@@ -331,6 +371,24 @@ export const HabitModal: React.FC<HabitModalProps> = ({
                     className="h-4 w-4 accent-emerald-500"
                   />
                 </label>
+
+                {lat.trim() !== '' &&
+                  lng.trim() !== '' &&
+                  Number.isFinite(Number(lat)) &&
+                  Number.isFinite(Number(lng)) && (
+                    <div className="overflow-hidden rounded-xl border border-white/[0.08]">
+                      <iframe
+                        title="Geofence location preview"
+                        className="h-32 w-full border-0"
+                        loading="lazy"
+                        src={`https://www.openstreetmap.org/export/embed.html?bbox=${
+                          Number(lng) - 0.004
+                        },${Number(lat) - 0.003},${Number(lng) + 0.004},${
+                          Number(lat) + 0.003
+                        }&layer=mapnik&marker=${Number(lat)},${Number(lng)}`}
+                      />
+                    </div>
+                  )}
               </div>
             )}
           </div>

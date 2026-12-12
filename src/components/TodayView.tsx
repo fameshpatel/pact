@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   Check,
   Crosshair,
@@ -7,9 +8,11 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Play,
   Plus,
   ShieldCheck,
   Sparkles,
+  Square,
   X,
 } from 'lucide-react';
 import type { CheckIn, Habit, UserProfile } from '../types';
@@ -46,8 +49,36 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [toast, setToast] = useState<string | null>(null);
   const [pendingPhotos, setPendingPhotos] = useState<Record<string, string>>({});
   const [metricInputs, setMetricInputs] = useState<Record<string, string>>({});
+  const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
+  const [timers, setTimers] = useState<Record<string, number>>({}); // habitId -> startedAt ms
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [photoTargetHabitId, setPhotoTargetHabitId] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (Object.keys(timers).length === 0) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [Object.keys(timers).length]);
+
+  const toggleTimer = (habitId: string) => {
+    setTimers((prev) => {
+      if (prev[habitId]) {
+        const next = { ...prev };
+        delete next[habitId];
+        return next;
+      }
+      setNowMs(Date.now());
+      return { ...prev, [habitId]: Date.now() };
+    });
+  };
+
+  const formatTimer = (startedAt: number) => {
+    const secs = Math.max(0, Math.floor((nowMs - startedAt) / 1000));
+    const m = String(Math.floor(secs / 60)).padStart(2, '0');
+    const s = String(secs % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  };
 
   const handleOpenPhotoPicker = (habitId: string) => {
     setPhotoTargetHabitId(habitId);
@@ -106,28 +137,29 @@ export const TodayView: React.FC<TodayViewProps> = ({
       let lng: number | null = coords?.lng ?? null;
 
       if (habit.geofence) {
-        if (!coords) {
+        if (coords) {
+          const dist = haversineDistanceMeters(
+            coords.lat,
+            coords.lng,
+            habit.geofence.lat,
+            habit.geofence.lng
+          );
+          const inside = dist <= habit.geofence.radiusMeters;
+          if (habit.geofence.required && !inside) {
+            throw new Error(
+              `You are ${formatDistance(dist)} from ${habit.geofence.name}. Move within ${habit.geofence.radiusMeters}m.`
+            );
+          }
+          geoProof = {
+            lat: coords.lat,
+            lng: coords.lng,
+            distanceMeters: dist,
+            zoneName: habit.geofence.name,
+            verified: inside,
+          };
+        } else if (habit.geofence.required) {
           throw new Error('Acquire GPS location first to verify this geofence.');
         }
-        const dist = haversineDistanceMeters(
-          coords.lat,
-          coords.lng,
-          habit.geofence.lat,
-          habit.geofence.lng
-        );
-        const inside = dist <= habit.geofence.radiusMeters;
-        if (habit.geofence.required && !inside) {
-          throw new Error(
-            `You are ${formatDistance(dist)} from ${habit.geofence.name}. Move within ${habit.geofence.radiusMeters}m.`
-          );
-        }
-        geoProof = {
-          lat: coords.lat,
-          lng: coords.lng,
-          distanceMeters: dist,
-          zoneName: habit.geofence.name,
-          verified: inside,
-        };
       }
 
       const signature = await signCheckIn({
@@ -152,6 +184,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
         throw new Error(`Enter a valid number (${habit.unit}) for ${habit.name}.`);
       }
 
+      const startedAt = timers[habit.id];
+      const elapsedMins = startedAt
+        ? Math.max(1, Math.round((Date.now() - startedAt) / 60000))
+        : 45;
+      const noteText = noteInputs[habit.id]?.trim() || undefined;
+
       const entry: CheckIn = {
         id: generateId('ci'),
         habitId: habit.id,
@@ -159,10 +197,11 @@ export const TodayView: React.FC<TodayViewProps> = ({
         ownerId: profile.id,
         dateKey: todayKey,
         timestamp,
-        durationMinutes: 45,
+        durationMinutes: elapsedMins,
         intensity: 2,
         value: parsedValue,
         isPrivate: Boolean(habit.isPrivate),
+        note: noteText,
         photoDataUrl,
         geo: geoProof,
         signature,
@@ -172,6 +211,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
       await db.checkIns.put(entry);
       if (habit.unit) {
         setMetricInputs((prev) => ({ ...prev, [habit.id]: '' }));
+      }
+      if (noteText) {
+        setNoteInputs((prev) => ({ ...prev, [habit.id]: '' }));
+      }
+      if (startedAt) {
+        setTimers((prev) => {
+          const next = { ...prev };
+          delete next[habit.id];
+          return next;
+        });
       }
       if (photoDataUrl) {
         setPendingPhotos((prev) => {
@@ -255,6 +304,18 @@ export const TodayView: React.FC<TodayViewProps> = ({
           </button>
         </div>
       </div>
+
+      {new Date().getHours() >= 18 &&
+        streak > 0 &&
+        todayCheckIns.length === 0 && (
+          <div className="flex items-center gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>
+              Your <strong>{streak}-day streak</strong> is at risk today—log a
+              habit before midnight!
+            </span>
+          </div>
+        )}
 
       {toast && (
         <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-200">
@@ -376,6 +437,26 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
+                      onClick={() => toggleTimer(habit.id)}
+                      aria-label={`Timer for ${habit.name}`}
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-mono transition active:scale-95 ${
+                        timers[habit.id]
+                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
+                          : 'border-white/[0.08] bg-[#0B0F17] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {timers[habit.id] ? (
+                        <>
+                          <Square className="h-3 w-3 fill-current" />
+                          {formatTimer(timers[habit.id])}
+                        </>
+                      ) : (
+                        <Play className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handleOpenPhotoPicker(habit.id)}
                       aria-label={`Add photo proof for ${habit.name}`}
                       className={`rounded-xl border p-2 transition active:scale-95 ${
@@ -442,6 +523,22 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     </span>
                   </div>
                 )}
+
+                {/* Optional Check-In Note */}
+                <div className="mt-2.5">
+                  <input
+                    type="text"
+                    value={noteInputs[habit.id] ?? ''}
+                    onChange={(e) =>
+                      setNoteInputs((prev) => ({
+                        ...prev,
+                        [habit.id]: e.target.value,
+                      }))
+                    }
+                    placeholder="Add note (optional, e.g. Hit PR / Ch. 4)…"
+                    className="w-full rounded-xl border border-white/[0.05] bg-[#0B0F17]/50 px-3 py-1.5 text-[11px] text-slate-200 placeholder-slate-500 focus:border-emerald-500/40 focus:outline-none"
+                  />
+                </div>
 
                 {/* Attached Photo Proof Preview */}
                 {pendingPhotos[habit.id] && (

@@ -14,11 +14,15 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Trophy,
   Upload,
   UserPlus,
   X,
 } from 'lucide-react';
 import type { Partner, UserProfile } from '../types';
+import { addDays, calculateStreak, formatTime, toDateKey } from '../utils/dates';
+import { db } from '../db/database';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { isSupabaseConfigured } from '../sync/supabaseConfig';
 import {
   acceptFriendRequest,
@@ -37,7 +41,6 @@ import {
   updateUserProfile,
 } from '../db/database';
 import { HeatmapGrid } from './HeatmapGrid';
-import { formatTime } from '../utils/dates';
 import { p2pManager } from '../sync/p2p';
 
 interface SquadViewProps {
@@ -75,6 +78,30 @@ export const SquadView: React.FC<SquadViewProps> = ({
     label: string;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const myCheckIns =
+    useLiveQuery(
+      () => db.checkIns.where('ownerId').equals(profile.id).toArray(),
+      [profile.id]
+    ) ?? [];
+
+  const weekCutoff = addDays(toDateKey(), -6);
+  const leaderboard = [
+    {
+      id: profile.id,
+      name: `${profile.name} (You)`,
+      emoji: profile.avatarEmoji,
+      weekLogs: myCheckIns.filter((c) => c.dateKey >= weekCutoff).length,
+      streak: calculateStreak(myCheckIns),
+    },
+    ...partners.map((p) => ({
+      id: p.id,
+      name: p.name,
+      emoji: p.avatarEmoji,
+      weekLogs: p.recentCheckIns.filter((c) => c.dateKey >= weekCutoff).length,
+      streak: p.currentStreak,
+    })),
+  ].sort((a, b) => b.weekLogs - a.weekLogs || b.streak - a.streak);
 
   const supabaseReady = isSupabaseConfigured();
 
@@ -441,6 +468,45 @@ export const SquadView: React.FC<SquadViewProps> = ({
         </div>
       )}
 
+      {/* Weekly Squad Leaderboard */}
+      {partners.length > 0 && (
+        <div className="rounded-3xl border border-white/[0.08] bg-[#131A26] p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
+              <Trophy className="h-4 w-4 text-amber-400" />
+              <span>7-Day Squad Leaderboard</span>
+            </div>
+            <span className="text-[11px] text-slate-400">This week</span>
+          </div>
+          <div className="space-y-1.5">
+            {leaderboard.map((row, idx) => (
+              <div
+                key={row.id}
+                className="flex items-center justify-between rounded-2xl border border-white/[0.05] bg-[#0B0F17]/70 px-3 py-2 text-xs"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-4 text-center font-bold ${
+                      idx === 0 ? 'text-amber-400' : 'text-slate-500'
+                    }`}
+                  >
+                    #{idx + 1}
+                  </span>
+                  <span className="text-base">{row.emoji}</span>
+                  <span className="truncate font-semibold text-white">
+                    {row.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
+                  <span className="text-emerald-400">{row.weekLogs} logs</span>
+                  <span className="text-amber-300">{row.streak}d</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Paired Partners */}
       <div className="space-y-3">
         <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -525,6 +591,7 @@ export const SquadView: React.FC<SquadViewProps> = ({
                             <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                             <span className="truncate font-medium text-slate-200">
                               {ci.habitName}
+                              {ci.note ? ` · ${ci.note}` : ''}
                             </span>
                             {ci.geo && (
                               <span className="hidden sm:inline-flex items-center gap-0.5 text-[11px] text-slate-400">
