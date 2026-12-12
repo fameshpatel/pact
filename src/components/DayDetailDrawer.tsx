@@ -60,7 +60,12 @@ export const DayDetailDrawer: React.FC<DayDetailDrawerProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-100">
                     {ci.habitName}
-                    {typeof ci.value === 'number' && (
+                    {ci.subTag && (
+                      <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+                        {ci.subTag}
+                      </span>
+                    )}
+                    {typeof ci.value === 'number' && !ci.metrics && (
                       <span className="ml-2 rounded-full bg-cyan-500/15 px-2 py-0.5 font-mono text-xs text-cyan-300">
                         {ci.value}
                       </span>
@@ -72,6 +77,19 @@ export const DayDetailDrawer: React.FC<DayDetailDrawerProps> = ({
                     {ci.durationMinutes ? ` · ${ci.durationMinutes}m` : ''}
                   </span>
                 </div>
+
+                {ci.metrics && Object.keys(ci.metrics).length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {Object.entries(ci.metrics).map(([k, v]) => (
+                      <span
+                        key={k}
+                        className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 font-mono text-[11px] text-cyan-300"
+                      >
+                        {v} {k}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {ci.note && (
                   <p className="mt-2 rounded-xl bg-white/[0.03] px-3 py-2 text-xs text-slate-300">

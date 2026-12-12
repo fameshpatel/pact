@@ -53,6 +53,27 @@ const COLOR_SCALES: Record<HabitColor | 'all', string[]> = {
     'bg-rose-500 border-rose-400/50',
     'bg-rose-400 border-rose-300/60 shadow-[0_0_8px_rgba(251,113,133,0.4)]',
   ],
+  orange: [
+    'bg-slate-800/70 border-white/[0.04]',
+    'bg-orange-950/90 border-orange-800/40',
+    'bg-orange-700/80 border-orange-500/40',
+    'bg-orange-500 border-orange-400/50',
+    'bg-orange-400 border-orange-300/60 shadow-[0_0_8px_rgba(251,146,60,0.4)]',
+  ],
+  sky: [
+    'bg-slate-800/70 border-white/[0.04]',
+    'bg-sky-950/90 border-sky-800/40',
+    'bg-sky-700/80 border-sky-500/40',
+    'bg-sky-500 border-sky-400/50',
+    'bg-sky-400 border-sky-300/60 shadow-[0_0_8px_rgba(56,189,248,0.4)]',
+  ],
+  pink: [
+    'bg-slate-800/70 border-white/[0.04]',
+    'bg-pink-950/90 border-pink-800/40',
+    'bg-pink-700/80 border-pink-500/40',
+    'bg-pink-500 border-pink-400/50',
+    'bg-pink-400 border-pink-300/60 shadow-[0_0_8px_rgba(244,114,182,0.4)]',
+  ],
 };
 
 export const HeatmapGrid: React.FC<HeatmapGridProps> = ({

@@ -13,9 +13,10 @@ import {
   ShieldCheck,
   Sparkles,
   Square,
+  Trash2,
   X,
 } from 'lucide-react';
-import type { CheckIn, Habit, UserProfile } from '../types';
+import type { CheckIn, Habit, UserProfile, Wager } from '../types';
 import {
   formatDistance,
   getCurrentPositionAsync,
@@ -25,12 +26,13 @@ import {
 import { calculateStreak, toDateKey } from '../utils/dates';
 import { generateId, shortSignature, signCheckIn } from '../utils/crypto';
 import { compressImageFile } from '../utils/image';
-import { db, seedDemoData } from '../db/database';
+import { db, deleteHabitEverywhere, seedDemoData } from '../db/database';
 
 interface TodayViewProps {
   profile: UserProfile;
   habits: Habit[];
   checkIns: CheckIn[];
+  wagers?: Wager[];
   onOpenNewHabit: () => void;
   onAfterCheckIn?: () => void;
 }
@@ -39,6 +41,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   profile,
   habits,
   checkIns,
+  wagers = [],
   onOpenNewHabit,
   onAfterCheckIn,
 }) => {
@@ -48,7 +51,11 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [pendingPhotos, setPendingPhotos] = useState<Record<string, string>>({});
-  const [metricInputs, setMetricInputs] = useState<Record<string, string>>({});
+  const [metricInputs, setMetricInputs] = useState<Record<string, Record<string, string>>>({});
+  const [subTagInputs, setSubTagInputs] = useState<Record<string, string>>({});
+  const [routeModes, setRouteModes] = useState<
+    Record<string, 'default' | 'private' | 'wager' | 'both' | 'neither'>
+  >({});
   const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
   const [timers, setTimers] = useState<Record<string, number>>({}); // habitId -> startedAt ms
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -175,20 +182,50 @@ export const TodayView: React.FC<TodayViewProps> = ({
         throw new Error(`Add a photo proof first to verify ${habit.name}.`);
       }
 
-      const rawMetric = metricInputs[habit.id];
-      const parsedValue =
-        habit.unit && rawMetric !== undefined && rawMetric.trim() !== ''
-          ? Number(rawMetric)
-          : undefined;
-      if (habit.unit && (parsedValue === undefined || !Number.isFinite(parsedValue))) {
-        throw new Error(`Enter a valid number (${habit.unit}) for ${habit.name}.`);
+      const fields =
+        habit.metricFields && habit.metricFields.length > 0
+          ? habit.metricFields
+          : habit.unit
+          ? [{ key: habit.unit.toLowerCase(), label: habit.unit, unit: habit.unit }]
+          : [];
+
+      const habitMetricsRaw = metricInputs[habit.id] ?? {};
+      const parsedMetrics: Record<string, number> = {};
+      for (const f of fields) {
+        const raw = habitMetricsRaw[f.key];
+        if (raw !== undefined && raw.trim() !== '') {
+          const num = Number(raw);
+          if (Number.isFinite(num)) {
+            parsedMetrics[f.key] = num;
+          }
+        }
       }
+      const primaryValue =
+        fields.length > 0 && parsedMetrics[fields[0].key] !== undefined
+          ? parsedMetrics[fields[0].key]
+          : undefined;
 
       const startedAt = timers[habit.id];
+      const minsFromMetric = parsedMetrics['mins'];
       const elapsedMins = startedAt
         ? Math.max(1, Math.round((Date.now() - startedAt) / 60000))
+        : typeof minsFromMetric === 'number'
+        ? minsFromMetric
         : 45;
       const noteText = noteInputs[habit.id]?.trim() || undefined;
+      const subTagText = subTagInputs[habit.id]?.trim() || undefined;
+
+      const route = routeModes[habit.id] ?? 'default';
+      const isPrivateLog =
+        route === 'private'
+          ? true
+          : route === 'wager'
+          ? false
+          : route === 'both'
+          ? true
+          : Boolean(habit.isPrivate);
+      const includeInWagers = route === 'both' || route === 'wager';
+      const excludeFromWagers = route === 'neither' || route === 'private';
 
       const entry: CheckIn = {
         id: generateId('ci'),
@@ -199,8 +236,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
         timestamp,
         durationMinutes: elapsedMins,
         intensity: 2,
-        value: parsedValue,
-        isPrivate: Boolean(habit.isPrivate),
+        value: primaryValue,
+        metrics: Object.keys(parsedMetrics).length > 0 ? parsedMetrics : undefined,
+        subTag: subTagText,
+        isPrivate: isPrivateLog,
+        includeInWagers: includeInWagers || undefined,
+        excludeFromWagers: excludeFromWagers || undefined,
         note: noteText,
         photoDataUrl,
         geo: geoProof,
@@ -209,8 +250,11 @@ export const TodayView: React.FC<TodayViewProps> = ({
       };
 
       await db.checkIns.put(entry);
-      if (habit.unit) {
-        setMetricInputs((prev) => ({ ...prev, [habit.id]: '' }));
+      if (fields.length > 0) {
+        setMetricInputs((prev) => ({ ...prev, [habit.id]: {} }));
+      }
+      if (subTagText) {
+        setSubTagInputs((prev) => ({ ...prev, [habit.id]: '' }));
       }
       if (noteText) {
         setNoteInputs((prev) => ({ ...prev, [habit.id]: '' }));
@@ -470,6 +514,15 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
                     <button
                       type="button"
+                      onClick={() => void deleteHabitEverywhere(habit.id)}
+                      aria-label={`Delete ${habit.name}`}
+                      className="rounded-xl border border-white/[0.08] bg-[#0B0F17] p-2 text-slate-500 hover:text-rose-400 transition active:scale-95"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
                       disabled={
                         isLocked ||
                         checkingId === habit.id ||
@@ -502,25 +555,124 @@ export const TodayView: React.FC<TodayViewProps> = ({
                   </div>
                 </div>
 
-                {/* Optional Numeric Input for Metric Habits */}
-                {habit.unit && (
-                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/[0.06] bg-[#0B0F17]/70 px-3 py-2">
+                {/* Optional Split / Sub-Tag Pills (e.g. Push / Pull / Legs or Book Title) */}
+                {(habit.presets?.length || habit.name.toLowerCase().includes('read') || habit.name.toLowerCase().includes('gym')) && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {(habit.presets ?? []).map((preset) => {
+                      const active = subTagInputs[habit.id] === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            setSubTagInputs((prev) => ({
+                              ...prev,
+                              [habit.id]: active ? '' : preset,
+                            }))
+                          }
+                          className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition ${
+                            active
+                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
+                              : 'border-white/[0.08] bg-[#0B0F17] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
                     <input
-                      type="number"
-                      step="any"
-                      value={metricInputs[habit.id] ?? ''}
+                      type="text"
+                      value={subTagInputs[habit.id] ?? ''}
                       onChange={(e) =>
-                        setMetricInputs((prev) => ({
+                        setSubTagInputs((prev) => ({
                           ...prev,
                           [habit.id]: e.target.value,
                         }))
                       }
-                      placeholder={`Enter ${habit.unit}…`}
-                      className="w-full bg-transparent font-mono text-xs text-white placeholder-slate-500 focus:outline-none"
+                      placeholder={
+                        habit.name.toLowerCase().includes('read')
+                          ? 'Book title (optional)…'
+                          : 'Type / split (optional)…'
+                      }
+                      className="min-w-[110px] flex-1 rounded-full border border-white/[0.06] bg-[#0B0F17]/60 px-2.5 py-1 text-[10px] text-white placeholder-slate-500 focus:outline-none"
                     />
-                    <span className="shrink-0 text-[11px] font-medium text-emerald-400">
-                      {habit.unit}
-                    </span>
+                  </div>
+                )}
+
+                {/* Optional Numeric Inputs for Tracked Metrics */}
+                {(() => {
+                  const fields =
+                    habit.metricFields && habit.metricFields.length > 0
+                      ? habit.metricFields
+                      : habit.unit
+                      ? [{ key: habit.unit.toLowerCase(), label: habit.unit, unit: habit.unit }]
+                      : [];
+                  if (fields.length === 0) return null;
+                  return (
+                    <div className="mt-2.5 grid grid-cols-2 gap-2">
+                      {fields.map((f) => (
+                        <div
+                          key={f.key}
+                          className="flex items-center gap-1.5 rounded-xl border border-white/[0.06] bg-[#0B0F17]/70 px-2.5 py-1.5"
+                        >
+                          <input
+                            type="number"
+                            step="any"
+                            value={metricInputs[habit.id]?.[f.key] ?? ''}
+                            onChange={(e) =>
+                              setMetricInputs((prev) => ({
+                                ...prev,
+                                [habit.id]: {
+                                  ...(prev[habit.id] ?? {}),
+                                  [f.key]: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder={f.label || f.unit}
+                            className="w-full bg-transparent font-mono text-xs text-white placeholder-slate-500 focus:outline-none"
+                          />
+                          <span className="shrink-0 text-[10px] font-medium text-emerald-400">
+                            {f.unit}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                {/* Optional Private vs Wager Routing when an active wager exists */}
+                {wagers.some((w) => w.status === 'active') && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1 text-[10px]">
+                    <span className="text-slate-500 mr-1">Log to:</span>
+                    {(
+                      [
+                        { id: 'private', label: 'Private' },
+                        { id: 'wager', label: 'Wager' },
+                        { id: 'both', label: 'Both' },
+                        { id: 'neither', label: 'Neither' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (routeModes[habit.id] ?? 'default') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setRouteModes((prev) => ({
+                              ...prev,
+                              [habit.id]: active ? 'default' : opt.id,
+                            }))
+                          }
+                          className={`rounded-full border px-2 py-0.5 font-medium transition ${
+                            active
+                              ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-300'
+                              : 'border-white/[0.06] bg-[#0B0F17] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 

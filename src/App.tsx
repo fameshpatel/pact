@@ -190,6 +190,7 @@ export const App: React.FC = () => {
             profile={profile}
             habits={habits}
             checkIns={checkIns.filter((c) => c.ownerId === profile.id)}
+            wagers={wagers}
             onOpenNewHabit={() => {
               setEditingHabit(null);
               setHabitModalOpen(true);
@@ -202,6 +203,7 @@ export const App: React.FC = () => {
           <HeatmapsView
             habits={habits}
             checkIns={checkIns.filter((c) => c.ownerId === profile.id)}
+            wagers={wagers}
             onNewHabit={() => {
               setEditingHabit(null);
               setHabitModalOpen(true);

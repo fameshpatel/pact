@@ -1,4 +1,18 @@
-export type HabitColor = 'emerald' | 'cyan' | 'amber' | 'violet' | 'rose';
+export type HabitColor =
+  | 'emerald'
+  | 'cyan'
+  | 'amber'
+  | 'violet'
+  | 'rose'
+  | 'orange'
+  | 'sky'
+  | 'pink';
+
+export interface MetricField {
+  key: string;
+  label: string;
+  unit: string;
+}
 
 export interface GeofenceConfig {
   name: string;
@@ -27,6 +41,8 @@ export interface Habit {
   requirePhoto?: boolean;
   isPrivate?: boolean;
   unit?: string;
+  metricFields?: MetricField[];
+  presets?: string[];
   createdAt: number;
   archived?: boolean;
 }
@@ -63,7 +79,11 @@ export interface CheckIn {
   durationMinutes?: number;
   intensity?: 1 | 2 | 3;
   value?: number;
+  metrics?: Record<string, number>;
+  subTag?: string;
   isPrivate?: boolean;
+  includeInWagers?: boolean;
+  excludeFromWagers?: boolean;
   note?: string;
   photoDataUrl?: string;
   geo: GeoProof | null;

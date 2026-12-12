@@ -2,7 +2,7 @@ import React from 'react';
 import { Award, Clock, Plus, Swords, Trash2, Trophy } from 'lucide-react';
 import type { CheckIn, Partner, UserProfile, Wager } from '../types';
 import { daysBetween, toDateKey } from '../utils/dates';
-import { db } from '../db/database';
+import { deleteWagerEverywhere, shouldCountCheckInForWager } from '../db/database';
 
 interface WagersViewProps {
   profile: UserProfile;
@@ -29,10 +29,7 @@ export const WagersView: React.FC<WagersViewProps> = ({
 
     return source.filter((c) => {
       const inRange = c.dateKey >= wager.startDate && c.dateKey <= wager.endDate;
-      const matchesHabit =
-        wager.habitName === 'Any Habit' ||
-        c.habitName.toLowerCase() === wager.habitName.toLowerCase();
-      return inRange && matchesHabit;
+      return inRange && shouldCountCheckInForWager(c, wager.habitName);
     }).length;
   };
 
@@ -47,7 +44,7 @@ export const WagersView: React.FC<WagersViewProps> = ({
   ).length;
 
   const handleDeleteWager = async (id: string) => {
-    await db.wagers.delete(id);
+    await deleteWagerEverywhere(id);
   };
 
   return (

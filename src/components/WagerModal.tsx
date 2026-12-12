@@ -32,9 +32,10 @@ export const WagerModal: React.FC<WagerModalProps> = ({
   onSave,
   onClose,
 }) => {
+  const publicHabits = habits.filter((h) => !h.isPrivate);
   const [title, setTitle] = useState('');
   const [partnerId, setPartnerId] = useState(partners[0]?.id ?? '');
-  const [habitName, setHabitName] = useState(habits[0]?.name ?? 'Any Habit');
+  const [habitName, setHabitName] = useState(publicHabits[0]?.name ?? 'Any Habit');
   const [targetPerWeek, setTargetPerWeek] = useState(4);
   const [durationDays, setDurationDays] = useState(7);
   const [customDays, setCustomDays] = useState('');
@@ -151,7 +152,7 @@ export const WagerModal: React.FC<WagerModalProps> = ({
                 className="mt-1.5 w-full rounded-xl border border-white/[0.1] bg-[#0B0F17] px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
               >
                 <option value="Any Habit">Any Habit</option>
-                {habits.map((h) => (
+                {publicHabits.map((h) => (
                   <option key={h.id} value={h.name}>
                     {h.icon} {h.name}
                   </option>

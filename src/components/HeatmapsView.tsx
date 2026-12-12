@@ -1,15 +1,38 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Edit3, Flame, MapPin, Plus, ShieldCheck, Trash2 } from 'lucide-react';
-import type { CheckIn, Habit } from '../types';
+import { Calendar, Edit3, Flame, MapPin, Plus, ShieldCheck, Swords, Trash2 } from 'lucide-react';
+import type { CheckIn, Habit, HabitColor, Wager } from '../types';
 import { HeatmapGrid } from './HeatmapGrid';
 import { DayDetailDrawer } from './DayDetailDrawer';
 import { StatsPanel } from './StatsPanel';
 import { calculateStreak } from '../utils/dates';
-import { db } from '../db/database';
+import { deleteHabitEverywhere } from '../db/database';
+
+const PILL_DOTS: Record<HabitColor, string> = {
+  emerald: 'bg-emerald-400',
+  cyan: 'bg-cyan-400',
+  amber: 'bg-amber-400',
+  violet: 'bg-violet-400',
+  rose: 'bg-rose-400',
+  orange: 'bg-orange-400',
+  sky: 'bg-sky-400',
+  pink: 'bg-pink-400',
+};
+
+const PILL_ACTIVE: Record<HabitColor, string> = {
+  emerald: 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300',
+  cyan: 'border-cyan-400/60 bg-cyan-500/15 text-cyan-300',
+  amber: 'border-amber-400/60 bg-amber-500/15 text-amber-300',
+  violet: 'border-violet-400/60 bg-violet-500/15 text-violet-300',
+  rose: 'border-rose-400/60 bg-rose-500/15 text-rose-300',
+  orange: 'border-orange-400/60 bg-orange-500/15 text-orange-300',
+  sky: 'border-sky-400/60 bg-sky-500/15 text-sky-300',
+  pink: 'border-pink-400/60 bg-pink-500/15 text-pink-300',
+};
 
 interface HeatmapsViewProps {
   habits: Habit[];
   checkIns: CheckIn[];
+  wagers?: Wager[];
   onNewHabit: () => void;
   onEditHabit: (habit: Habit) => void;
 }
@@ -17,6 +40,7 @@ interface HeatmapsViewProps {
 export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
   habits,
   checkIns,
+  wagers = [],
   onNewHabit,
   onEditHabit,
 }) => {
@@ -49,7 +73,7 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
   );
 
   const handleDeleteHabit = async (habit: Habit) => {
-    await db.habits.delete(habit.id);
+    await deleteHabitEverywhere(habit.id);
     if (selectedHabitId === habit.id) setSelectedHabitId('all');
   };
 
@@ -142,10 +166,11 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
             onClick={() => setSelectedHabitId(h.id)}
             className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
               selectedHabitId === h.id
-                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                ? PILL_ACTIVE[h.color] ?? PILL_ACTIVE.emerald
                 : 'border-white/[0.08] bg-[#131A26] text-slate-400 hover:text-white'
             }`}
           >
+            <span className={`h-2 w-2 rounded-full ${PILL_DOTS[h.color] ?? 'bg-emerald-400'}`} />
             <span>{h.icon}</span>
             <span>{h.name}</span>
           </button>
@@ -205,6 +230,31 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
               <div className="text-[10px] text-slate-400">GPS Proof</div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Active Wagers Snapshot */}
+      {wagers.filter((w) => w.status === 'active').length > 0 && (
+        <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3.5 space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+            <Swords className="h-3.5 w-3.5" />
+            <span>Active Wagers</span>
+          </div>
+          {wagers
+            .filter((w) => w.status === 'active')
+            .map((w) => (
+              <div
+                key={w.id}
+                className="flex items-center justify-between text-xs text-slate-300"
+              >
+                <span className="truncate font-medium">
+                  {w.title} ({w.habitName})
+                </span>
+                <span className="shrink-0 text-[11px] text-amber-200/80">
+                  vs {w.opponentName} · {w.targetPerWeek}x/wk
+                </span>
+              </div>
+            ))}
         </div>
       )}
 

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Camera, Crosshair, EyeOff, Hash, Loader2, MapPin, ShieldAlert, X } from 'lucide-react';
-import type { Habit, HabitColor } from '../types';
+import type { Habit, HabitColor, MetricField } from '../types';
 import { getCurrentPositionAsync } from '../utils/geo';
 import { generateId } from '../utils/crypto';
 
@@ -17,6 +17,60 @@ const COLORS: Array<{ id: HabitColor; swatch: string }> = [
   { id: 'amber', swatch: 'bg-amber-500' },
   { id: 'violet', swatch: 'bg-violet-500' },
   { id: 'rose', swatch: 'bg-rose-500' },
+  { id: 'orange', swatch: 'bg-orange-500' },
+  { id: 'sky', swatch: 'bg-sky-500' },
+  { id: 'pink', swatch: 'bg-pink-500' },
+];
+
+const HABIT_TEMPLATES: Array<{
+  label: string;
+  name: string;
+  icon: string;
+  color: HabitColor;
+  presets: string[];
+  metrics: MetricField[];
+}> = [
+  {
+    label: '🏋️ Gym',
+    name: 'Gym',
+    icon: '🏋️',
+    color: 'emerald',
+    presets: ['Push', 'Pull', 'Legs', 'Cardio'],
+    metrics: [
+      { key: 'lbs', label: 'Top Weight', unit: 'lbs' },
+      { key: 'mins', label: 'Duration', unit: 'mins' },
+    ],
+  },
+  {
+    label: '🏃 Running',
+    name: 'Running',
+    icon: '🏃',
+    color: 'cyan',
+    presets: ['Easy Run', 'Intervals', 'Long Run'],
+    metrics: [
+      { key: 'miles', label: 'Distance', unit: 'miles' },
+      { key: 'mins', label: 'Time', unit: 'mins' },
+    ],
+  },
+  {
+    label: '📚 Reading',
+    name: 'Reading',
+    icon: '📚',
+    color: 'amber',
+    presets: [],
+    metrics: [
+      { key: 'pages', label: 'Pages', unit: 'pages' },
+      { key: 'mins', label: 'Time', unit: 'mins' },
+    ],
+  },
+  {
+    label: '⚡ Focus',
+    name: 'Deep Work',
+    icon: '⚡',
+    color: 'violet',
+    presets: ['Coding', 'Study', 'Writing'],
+    metrics: [{ key: 'mins', label: 'Focus Time', unit: 'mins' }],
+  },
 ];
 
 export const HabitModal: React.FC<HabitModalProps> = ({
@@ -56,7 +110,16 @@ export const HabitModal: React.FC<HabitModalProps> = ({
   const [isPrivate, setIsPrivate] = useState(
     initialHabit?.isPrivate ?? false
   );
-  const [unit, setUnit] = useState(initialHabit?.unit ?? '');
+  const [presetsText, setPresetsText] = useState(
+    (initialHabit?.presets ?? []).join(', ')
+  );
+  const [metricFields, setMetricFields] = useState<MetricField[]>(
+    initialHabit?.metricFields && initialHabit.metricFields.length > 0
+      ? initialHabit.metricFields
+      : initialHabit?.unit
+      ? [{ key: initialHabit.unit.toLowerCase(), label: initialHabit.unit, unit: initialHabit.unit }]
+      : []
+  );
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -108,6 +171,18 @@ export const HabitModal: React.FC<HabitModalProps> = ({
       };
     }
 
+    const parsedPresets = presetsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const cleanMetrics = metricFields
+      .filter((m) => m.unit.trim() !== '')
+      .map((m) => ({
+        key: m.key || m.unit.trim().toLowerCase().replace(/\s+/g, '_'),
+        label: m.label.trim() || m.unit.trim(),
+        unit: m.unit.trim(),
+      }));
+
     setSaving(true);
     try {
       await onSave({
@@ -120,7 +195,9 @@ export const HabitModal: React.FC<HabitModalProps> = ({
         geofence,
         requirePhoto,
         isPrivate,
-        unit: unit.trim() || undefined,
+        unit: cleanMetrics[0]?.unit,
+        metricFields: cleanMetrics.length > 0 ? cleanMetrics : undefined,
+        presets: parsedPresets.length > 0 ? parsedPresets : undefined,
         createdAt: initialHabit?.createdAt ?? Date.now(),
       });
       onClose();
@@ -154,6 +231,32 @@ export const HabitModal: React.FC<HabitModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          {!initialHabit && (
+            <div>
+              <label className="block text-xs font-medium text-slate-400">
+                Quick Templates (optional)
+              </label>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {HABIT_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.name}
+                    type="button"
+                    onClick={() => {
+                      setName(tpl.name);
+                      setIcon(tpl.icon);
+                      setColor(tpl.color);
+                      setPresetsText(tpl.presets.join(', '));
+                      setMetricFields(tpl.metrics);
+                    }}
+                    className="rounded-full border border-white/[0.08] bg-[#0B0F17] px-3 py-1 text-xs text-slate-200 hover:border-emerald-500/40"
+                  >
+                    {tpl.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-medium text-slate-400">
               Habit Name
@@ -393,21 +496,91 @@ export const HabitModal: React.FC<HabitModalProps> = ({
             )}
           </div>
 
-          {/* Numeric / Metric Unit (optional) */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#0B0F17]/80 p-3.5">
-            <div className="flex items-center gap-2">
-              <Hash className="h-4 w-4 text-emerald-400" />
-              <span className="text-sm font-medium text-slate-200">
-                Track a Number / Metric (optional)
-              </span>
+          {/* Numeric / Metric Fields (optional, supports multiple) */}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#0B0F17]/80 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Hash className="h-4 w-4 text-emerald-400" />
+                <span className="text-sm font-medium text-slate-200">
+                  Tracked Numbers / Metrics
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setMetricFields((prev) => [
+                    ...prev,
+                    { key: `m_${Date.now()}`, label: '', unit: '' },
+                  ])
+                }
+                className="rounded-lg bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+              >
+                + Add Metric
+              </button>
             </div>
-            <input
-              type="text"
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              placeholder="Unit e.g. lbs, kg, pages, miles, reps (leave blank for check-in)"
-              className="mt-2 w-full rounded-xl border border-white/[0.08] bg-[#131A26] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
-            />
+
+            {metricFields.length === 0 ? (
+              <p className="text-[11px] text-slate-500">
+                Optional: track miles, weight (lbs), pages, time (mins), etc.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {metricFields.map((mf, idx) => (
+                  <div key={mf.key + idx} className="grid grid-cols-5 gap-1.5">
+                    <input
+                      type="text"
+                      value={mf.label}
+                      onChange={(e) =>
+                        setMetricFields((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, label: e.target.value } : item
+                          )
+                        )
+                      }
+                      placeholder="Label (e.g. Weight)"
+                      className="col-span-2 rounded-xl border border-white/[0.08] bg-[#131A26] px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={mf.unit}
+                      onChange={(e) =>
+                        setMetricFields((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, unit: e.target.value } : item
+                          )
+                        )
+                      }
+                      placeholder="Unit (lbs, miles)"
+                      className="col-span-2 rounded-xl border border-white/[0.08] bg-[#131A26] px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMetricFields((prev) =>
+                          prev.filter((_, i) => i !== idx)
+                        )
+                      }
+                      className="rounded-xl border border-white/[0.08] bg-[#131A26] text-xs text-slate-400 hover:text-rose-400"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-1 border-t border-white/[0.06]">
+              <label className="block text-[11px] text-slate-400">
+                Optional Split / Sub-Tags (e.g. Push, Pull, Legs or Book titles)
+              </label>
+              <input
+                type="text"
+                value={presetsText}
+                onChange={(e) => setPresetsText(e.target.value)}
+                placeholder="Push, Pull, Legs, Cardio"
+                className="mt-1 w-full rounded-xl border border-white/[0.08] bg-[#131A26] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none"
+              />
+            </div>
           </div>
 
           {/* Photo Proof Requirement */}

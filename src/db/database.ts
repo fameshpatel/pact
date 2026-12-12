@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { addDays, calculateStreak, toDateKey } from '../utils/dates';
 import { generateId, signCheckIn } from '../utils/crypto';
+import { getSupabaseClient } from '../sync/supabaseConfig';
 
 export class PactDatabase extends Dexie {
   profile!: Table<UserProfile, string>;
@@ -55,6 +56,39 @@ export async function updateUserProfile(
   return updated;
 }
 
+export async function deleteHabitEverywhere(habitId: string): Promise<void> {
+  await db.habits.delete(habitId);
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    try {
+      await supabase.from('pact_habits').delete().eq('id', habitId);
+    } catch {
+      // Ignore offline delete error
+    }
+  }
+}
+
+export async function deleteWagerEverywhere(wagerId: string): Promise<void> {
+  await db.wagers.delete(wagerId);
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    try {
+      await supabase.from('pact_wagers').delete().eq('id', wagerId);
+    } catch {
+      // Ignore offline delete error
+    }
+  }
+}
+
+export function shouldCountCheckInForWager(c: CheckIn, wagerHabitName: string): boolean {
+  if (c.excludeFromWagers) return false;
+  if (c.isPrivate && !c.includeInWagers) return false;
+  return (
+    wagerHabitName === 'Any Habit' ||
+    c.habitName.toLowerCase() === wagerHabitName.toLowerCase()
+  );
+}
+
 export async function getWagerProgress(wager: Wager, localUserId: string) {
   const allCheckIns = await db.checkIns.toArray();
   const partners = await db.partners.toArray();
@@ -70,10 +104,7 @@ export async function getWagerProgress(wager: Wager, localUserId: string) {
 
     return source.filter((c) => {
       const inRange = c.dateKey >= wager.startDate && c.dateKey <= wager.endDate;
-      const matchesHabit =
-        wager.habitName === 'Any Habit' ||
-        c.habitName.toLowerCase() === wager.habitName.toLowerCase();
-      return inRange && matchesHabit;
+      return inRange && shouldCountCheckInForWager(c, wager.habitName);
     }).length;
   };
 
