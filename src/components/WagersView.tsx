@@ -1,8 +1,16 @@
-import React from 'react';
-import { Award, Clock, Plus, Swords, Trash2, Trophy } from 'lucide-react';
+import React, { useState } from 'react';
+import { Award, Bell, Clock, Edit3, Lock, Plus, Swords, Trash2, Trophy } from 'lucide-react';
 import type { CheckIn, Partner, UserProfile, Wager } from '../types';
 import { daysBetween, toDateKey } from '../utils/dates';
-import { deleteWagerEverywhere, shouldCountCheckInForWager } from '../db/database';
+import { getWagerCheckpoints } from '../utils/wagerCheckpoints';
+import {
+  computeLocalWagerCount,
+  db,
+  deleteWagerEverywhere,
+  shouldCountCheckInForWager,
+} from '../db/database';
+import { pushAllToCloud } from '../sync/cloud';
+import { ConfirmModal } from './ConfirmModal';
 
 interface WagersViewProps {
   profile: UserProfile;
@@ -10,6 +18,7 @@ interface WagersViewProps {
   checkIns: CheckIn[];
   partners: Partner[];
   onNewWager: () => void;
+  onEditWager: (wager: Wager) => void;
 }
 
 export const WagersView: React.FC<WagersViewProps> = ({
@@ -18,8 +27,20 @@ export const WagersView: React.FC<WagersViewProps> = ({
   checkIns,
   partners,
   onNewWager,
+  onEditWager,
 }) => {
   const todayKey = toDateKey();
+  const [confirmDeleteWager, setConfirmDeleteWager] = useState<Wager | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
+
+  const handleRequestAlerts = async () => {
+    if (typeof Notification === 'undefined') return;
+    const res = await Notification.requestPermission();
+    setNotifPermission(res);
+  };
 
   const countParticipantCheckIns = (wager: Wager, participantId: string) => {
     const source =
@@ -27,10 +48,46 @@ export const WagersView: React.FC<WagersViewProps> = ({
         ? checkIns.filter((c) => c.ownerId === profile.id)
         : partners.find((p) => p.id === participantId)?.recentCheckIns ?? [];
 
-    return source.filter((c) => {
+    const computed = source.filter((c) => {
       const inRange = c.dateKey >= wager.startDate && c.dateKey <= wager.endDate;
-      return inRange && shouldCountCheckInForWager(c, wager.habitName);
+      return (
+        inRange &&
+        shouldCountCheckInForWager(
+          c,
+          wager.habitName,
+          wager.optedInPrivateUserIds
+        )
+      );
     }).length;
+
+    const syncedCount = wager.participantCounts?.[participantId] ?? 0;
+    return participantId === profile.id
+      ? computed
+      : Math.max(computed, syncedCount);
+  };
+
+  const handleTogglePrivateOptIn = async (wager: Wager) => {
+    const existing = wager.optedInPrivateUserIds ?? [];
+    const isOptedIn = existing.includes(profile.id);
+    const nextOptIns = isOptedIn
+      ? existing.filter((id) => id !== profile.id)
+      : [...existing, profile.id];
+
+    const updatedWager: Wager = {
+      ...wager,
+      optedInPrivateUserIds: nextOptIns,
+    };
+    const nextCount = await computeLocalWagerCount(updatedWager, profile.id);
+    updatedWager.participantCounts = {
+      ...(wager.participantCounts ?? {}),
+      [profile.id]: nextCount,
+    };
+    await db.wagers.put(updatedWager);
+    try {
+      await pushAllToCloud(profile.id);
+    } catch {
+      // Ignore offline sync
+    }
   };
 
   const activeWagers = wagers.filter((w) => w.status === 'active');
@@ -43,12 +100,30 @@ export const WagersView: React.FC<WagersViewProps> = ({
     (w) => w.winnerId && w.winnerId !== 'tie' && w.winnerId !== profile.id
   ).length;
 
-  const handleDeleteWager = async (id: string) => {
-    await deleteWagerEverywhere(id);
+  const handleConfirmDeleteWager = async (saveLogsToPrivate: boolean) => {
+    if (!confirmDeleteWager) return;
+    const transferred = await deleteWagerEverywhere(confirmDeleteWager.id, {
+      saveLogsToPrivate,
+      localUserId: profile.id,
+    });
+    setConfirmDeleteWager(null);
+    if (transferred > 0) {
+      setStatusToast(
+        `Wager deleted & ${transferred} log${transferred === 1 ? '' : 's'} saved to a private habit.`
+      );
+    } else {
+      setStatusToast('Wager deleted (recoverable in Squad → Recently Deleted).');
+    }
+    window.setTimeout(() => setStatusToast(null), 3500);
   };
 
   return (
     <div className="space-y-5">
+      {statusToast && (
+        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+          {statusToast}
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -59,14 +134,26 @@ export const WagersView: React.FC<WagersViewProps> = ({
             Record: {winsCount}W – {lossesCount}L
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onNewWager}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-md shadow-amber-500/20"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New Wager
-        </button>
+        <div className="flex items-center gap-2">
+          {notifPermission === 'default' && (
+            <button
+              type="button"
+              onClick={() => void handleRequestAlerts()}
+              className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-2 text-[11px] font-semibold text-cyan-300"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              Alerts
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onNewWager}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-md shadow-amber-500/20"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Wager
+          </button>
+        </div>
       </div>
 
       {/* Active Wagers */}
@@ -123,14 +210,24 @@ export const WagersView: React.FC<WagersViewProps> = ({
                       Stakes: {w.stakes}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteWager(w.id)}
-                    className="rounded-lg p-1.5 text-slate-500 hover:text-rose-400"
-                    aria-label="Delete wager"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onEditWager(w)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:text-white"
+                      aria-label="Edit wager"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteWager(w)}
+                      className="rounded-lg p-1.5 text-slate-500 hover:text-rose-400"
+                      aria-label="Delete wager"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Side-by-Side Comparison Bars */}
@@ -172,11 +269,74 @@ export const WagersView: React.FC<WagersViewProps> = ({
 
                 <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400">
                   <span className="font-medium text-slate-200">{leaderText}</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
-                    {daysLeft}d left
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleTogglePrivateOptIn(w)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                        w.optedInPrivateUserIds?.includes(profile.id)
+                          ? 'border-violet-400/50 bg-violet-500/15 text-violet-300'
+                          : 'border-white/[0.08] bg-[#0B0F17] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Lock className="h-2.5 w-2.5" />
+                      {w.optedInPrivateUserIds?.includes(profile.id)
+                        ? 'Private Linked'
+                        : '+ Link Private'}
+                    </button>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3 w-3" />
+                      {daysLeft}d left
+                    </span>
+                  </div>
                 </div>
+
+                {/* Recurring Checkpoint History (Daily / Weekly / Monthly) */}
+                {w.settlementInterval && w.settlementInterval !== 'end' && (() => {
+                  const { currentPeriod, completedPeriods } = getWagerCheckpoints(
+                    w,
+                    checkIns,
+                    partners,
+                    profile.id
+                  );
+                  return (
+                    <div className="mt-3 space-y-2 border-t border-white/[0.06] pt-2.5 text-[11px]">
+                      <div className="flex items-center justify-between text-cyan-300">
+                        <span className="font-semibold uppercase tracking-wider text-[10px]">
+                          {w.settlementInterval} Checkpoints
+                        </span>
+                        {currentPeriod && (
+                          <span className="font-mono text-slate-300">
+                            {currentPeriod.label}: {currentPeriod.challengerCount}–{currentPeriod.opponentCount}
+                          </span>
+                        )}
+                      </div>
+                      {completedPeriods.slice(0, 4).map((cp) => (
+                        <div
+                          key={cp.key}
+                          className="flex items-center justify-between rounded-xl bg-[#0B0F17]/60 px-2.5 py-1.5"
+                        >
+                          <span className="text-slate-300">
+                            {cp.label} ({cp.challengerCount}–{cp.opponentCount})
+                          </span>
+                          <span
+                            className={`font-semibold ${
+                              cp.winnerId === 'tie'
+                                ? 'text-slate-400'
+                                : cp.winnerId === profile.id
+                                ? 'text-emerald-400'
+                                : 'text-rose-300'
+                            }`}
+                          >
+                            {cp.winnerId === 'tie'
+                              ? 'Tie'
+                              : `${cp.loserName} lost (${w.stakes})`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             );
           })
@@ -245,6 +405,16 @@ export const WagersView: React.FC<WagersViewProps> = ({
           </div>
         )}
       </div>
+      {confirmDeleteWager && (
+        <ConfirmModal
+          title={`Delete "${confirmDeleteWager.title}"?`}
+          message="This removes the wager from both you and your partner. You can restore it anytime from Squad → Recently Deleted."
+          checkboxLabel="Save untracked wager logs to a private habit"
+          defaultChecked
+          onConfirm={(checked) => void handleConfirmDeleteWager(checked)}
+          onCancel={() => setConfirmDeleteWager(null)}
+        />
+      )}
     </div>
   );
 };

@@ -69,6 +69,12 @@ export interface GeoProof {
   verified: boolean;
 }
 
+export interface ExerciseEntry {
+  name: string;
+  weight?: number;
+  reps?: number;
+}
+
 export interface CheckIn {
   id: string;
   habitId: string;
@@ -80,6 +86,7 @@ export interface CheckIn {
   intensity?: 1 | 2 | 3;
   value?: number;
   metrics?: Record<string, number>;
+  exercises?: ExerciseEntry[];
   subTag?: string;
   isPrivate?: boolean;
   includeInWagers?: boolean;
@@ -110,6 +117,8 @@ export interface Partner {
   recentCheckIns: CheckIn[];
 }
 
+export type SettlementInterval = 'end' | 'daily' | 'weekly' | 'monthly';
+
 export interface Wager {
   id: string;
   title: string;
@@ -124,6 +133,9 @@ export interface Wager {
   opponentId: string;
   opponentName: string;
   status: 'active' | 'completed';
+  settlementInterval?: SettlementInterval;
+  optedInPrivateUserIds?: string[];
+  participantCounts?: Record<string, number>;
   winnerId?: string | 'tie' | null;
   settledAt?: number | null;
   createdAt: number;

@@ -146,6 +146,21 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({
         entry.points.push({ label: c.dateKey, value: c.value });
         seriesMap.set(u, entry);
       }
+
+      if (c.exercises) {
+        for (const ex of c.exercises) {
+          if (typeof ex.weight === 'number' && Number.isFinite(ex.weight)) {
+            const exKey = `ex:${ex.name.trim().toLowerCase()}`;
+            const entry = seriesMap.get(exKey) ?? {
+              label: ex.name.trim(),
+              unit: 'lbs',
+              points: [],
+            };
+            entry.points.push({ label: c.dateKey, value: ex.weight });
+            seriesMap.set(exKey, entry);
+          }
+        }
+      }
     }
 
     const photos = scopedCheckIns

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BellRing,
   Check,
   Cloud,
   Copy,
@@ -11,6 +12,7 @@ import {
   QrCode,
   Radio,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -19,9 +21,20 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import type { Partner, UserProfile } from '../types';
-import { addDays, calculateStreak, formatTime, toDateKey } from '../utils/dates';
-import { db } from '../db/database';
+import type { Habit, Partner, UserProfile, Wager } from '../types';
+import { addDays, calculateStreak, toDateKey } from '../utils/dates';
+import {
+  clearAllData,
+  db,
+  exportBackupJson,
+  getDeletedHabits,
+  getDeletedWagers,
+  importBackupJson,
+  restoreDeletedHabit,
+  restoreDeletedWager,
+  seedDemoData,
+  updateUserProfile,
+} from '../db/database';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { isSupabaseConfigured } from '../sync/supabaseConfig';
 import {
@@ -30,16 +43,10 @@ import {
   declineFriendRequest,
   getIncomingFriendRequests,
   linkPartnerByAccountId,
+  sendPartnerNudge,
   type CloudUser,
   type FriendRequest,
 } from '../sync/cloud';
-import {
-  clearAllData,
-  exportBackupJson,
-  importBackupJson,
-  seedDemoData,
-  updateUserProfile,
-} from '../db/database';
 import { HeatmapGrid } from './HeatmapGrid';
 import { p2pManager } from '../sync/p2p';
 
@@ -77,7 +84,33 @@ export const SquadView: React.FC<SquadViewProps> = ({
     url: string;
     label: string;
   } | null>(null);
+  const [deletedHabits, setDeletedHabits] = useState<Habit[]>(() =>
+    getDeletedHabits()
+  );
+  const [deletedWagers, setDeletedWagers] = useState<Wager[]>(() =>
+    getDeletedWagers()
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleRestoreHabit = async (id: string) => {
+    const restored = await restoreDeletedHabit(id);
+    setDeletedHabits(getDeletedHabits());
+    if (restored) {
+      await onCloudSyncNow();
+      setBackupMsg(`Restored habit "${restored.name}".`);
+      window.setTimeout(() => setBackupMsg(null), 3000);
+    }
+  };
+
+  const handleRestoreWager = async (id: string) => {
+    const restored = await restoreDeletedWager(id);
+    setDeletedWagers(getDeletedWagers());
+    if (restored) {
+      await onCloudSyncNow();
+      setBackupMsg(`Restored wager "${restored.title}".`);
+      window.setTimeout(() => setBackupMsg(null), 3000);
+    }
+  };
 
   const myCheckIns =
     useLiveQuery(
@@ -190,6 +223,21 @@ export const SquadView: React.FC<SquadViewProps> = ({
     } catch (err) {
       setNudgeSent(
         err instanceof Error ? err.message : 'Could not approve check-in.'
+      );
+    }
+    window.setTimeout(() => setNudgeSent(null), 2500);
+  };
+
+  const handleSendNudge = async (partner: Partner, hasLoggedToday: boolean) => {
+    try {
+      const msg = hasLoggedToday
+        ? `Keep crushing it today!`
+        : `You haven't logged anything yet today—get after it!`;
+      await sendPartnerNudge(profile.id, profile.name, partner.id, msg);
+      setNudgeSent(`Nudged ${partner.name}!`);
+    } catch (err) {
+      setNudgeSent(
+        err instanceof Error ? err.message : 'Could not send nudge.'
       );
     }
     window.setTimeout(() => setNudgeSent(null), 2500);
@@ -538,12 +586,16 @@ export const SquadView: React.FC<SquadViewProps> = ({
         ) : (
           partners.map((partner) => {
             const latest = partner.recentCheckIns.slice(0, 2);
+            const todayKey = toDateKey();
+            const loggedToday = partner.recentCheckIns.some(
+              (c) => c.dateKey === todayKey
+            );
             return (
               <div
                 key={partner.id}
                 className="rounded-3xl border border-white/[0.08] bg-[#131A26] p-4 space-y-3"
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B0F17] text-xl">
                       {partner.avatarEmoji}
@@ -558,22 +610,34 @@ export const SquadView: React.FC<SquadViewProps> = ({
                           {partner.currentStreak}d streak
                         </span>
                         <span>·</span>
-                        <span>
-                          {partner.lastSyncedAt
-                            ? `Synced ${formatTime(partner.lastSyncedAt)}`
-                            : 'Not synced'}
+                        <span className={loggedToday ? 'text-emerald-400' : 'text-amber-300'}>
+                          {loggedToday ? 'Logged today' : '0 logs today'}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onOpenSync(partner.id)}
-                    className="shrink-0 rounded-xl border border-white/[0.08] bg-[#0B0F17] px-3 py-1.5 text-[11px] font-semibold text-cyan-300 hover:border-cyan-400/40"
-                  >
-                    Sync
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleSendNudge(partner, loggedToday)}
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                        loggedToday
+                          ? 'border-white/[0.08] bg-[#0B0F17] text-slate-300 hover:text-white'
+                          : 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                      }`}
+                    >
+                      <BellRing className="h-3 w-3" />
+                      Nudge
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenSync(partner.id)}
+                      className="rounded-xl border border-white/[0.08] bg-[#0B0F17] px-2.5 py-1.5 text-[11px] font-semibold text-cyan-300 hover:border-cyan-400/40"
+                    >
+                      Sync
+                    </button>
+                  </div>
                 </div>
 
                 {/* Partner 90d Mini Heatmap */}
@@ -745,6 +809,50 @@ export const SquadView: React.FC<SquadViewProps> = ({
           <Trash2 className="h-3.5 w-3.5" />
           Reset All Local Data
         </button>
+
+        {(deletedHabits.length > 0 || deletedWagers.length > 0) && (
+          <div className="space-y-2 border-t border-white/[0.06] pt-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Recently Deleted (Tap to Restore)
+            </div>
+            {deletedHabits.map((dh) => (
+              <div
+                key={dh.id}
+                className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-[#0B0F17]/70 px-3 py-2 text-xs"
+              >
+                <span className="truncate text-slate-200">
+                  {dh.icon} {dh.name} (Habit)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRestoreHabit(dh.id)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Restore
+                </button>
+              </div>
+            ))}
+            {deletedWagers.map((dw) => (
+              <div
+                key={dw.id}
+                className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-[#0B0F17]/70 px-3 py-2 text-xs"
+              >
+                <span className="truncate text-slate-200">
+                  ⚔️ {dw.title} (Wager)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRestoreWager(dw.id)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Restore
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {backupMsg && (
           <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">

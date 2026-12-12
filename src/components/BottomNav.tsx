@@ -27,9 +27,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed bottom-0 inset-x-0 z-40 border-t border-white/[0.08] bg-[#0B0F17]/90 backdrop-blur-xl safe-bottom"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(env(safe-area-inset-bottom),12px)]"
     >
-      <div className="mx-auto flex max-w-md items-center justify-around px-2 pt-2">
+      <div className="pointer-events-auto mx-auto flex max-w-sm items-center justify-between gap-1 rounded-full border border-white/[0.12] bg-[#131A26]/85 p-1.5 shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-2xl">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -38,28 +38,25 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               key={tab.id}
               type="button"
               onClick={() => onSelect(tab.id)}
-              className={`relative flex flex-1 flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition-all active:scale-95 ${
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-2 text-[10px] font-semibold transition-all duration-200 active:scale-95 ${
                 isActive
-                  ? 'text-emerald-400'
+                  ? 'bg-white/[0.12] text-emerald-400 shadow-inner'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <div className="relative">
                 <Icon
-                  className={`h-5 w-5 transition-transform ${
+                  className={`h-4 w-4 transition-transform ${
                     isActive ? 'scale-110' : ''
                   }`}
                 />
                 {tab.id === 'wagers' && activeWagersCount > 0 && (
-                  <span className="absolute -right-2 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-slate-950">
+                  <span className="absolute -right-2 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-slate-950">
                     {activeWagersCount}
                   </span>
                 )}
               </div>
               <span>{tab.label}</span>
-              {isActive && (
-                <span className="absolute -top-2 h-0.5 w-8 rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400" />
-              )}
             </button>
           );
         })}

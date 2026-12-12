@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { CheckIn, HabitColor } from '../types';
-import { buildHeatmapWeeks, getIntensityLevel } from '../utils/dates';
+import { buildHeatmapWeeks, getIntensityLevel, toDateKey } from '../utils/dates';
 
 interface HeatmapGridProps {
   checkIns: CheckIn[];
-  rangeDays: 90 | 365;
+  rangeDays: 'month' | 90 | 365;
   color?: HabitColor | 'all';
   compact?: boolean;
   onSelectDay?: (dateKey: string, dayCheckIns: CheckIn[]) => void;
@@ -84,8 +85,36 @@ export const HeatmapGrid: React.FC<HeatmapGridProps> = ({
   onSelectDay,
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [monthOffset, setMonthOffset] = useState(0);
 
-  const weeks = useMemo(() => buildHeatmapWeeks(rangeDays), [rangeDays]);
+  const weeks = useMemo(
+    () => (rangeDays === 'month' ? [] : buildHeatmapWeeks(rangeDays)),
+    [rangeDays]
+  );
+
+  const monthData = useMemo(() => {
+    if (rangeDays !== 'month') return null;
+    const now = new Date();
+    const viewDate = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+    const year = viewDate.getFullYear();
+    const month = viewDate.getMonth();
+    const firstWeekday = viewDate.getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const label = viewDate.toLocaleDateString(undefined, {
+      month: 'long',
+      year: 'numeric',
+    });
+
+    const cells: Array<{ dateKey: string; dayNum: number } | null> = [];
+    for (let i = 0; i < firstWeekday; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      cells.push({
+        dateKey: toDateKey(new Date(year, month, d)),
+        dayNum: d,
+      });
+    }
+    return { label, cells };
+  }, [rangeDays, monthOffset]);
 
   const byDate = useMemo(() => {
     const map = new Map<string, CheckIn[]>();
@@ -106,6 +135,61 @@ export const HeatmapGrid: React.FC<HeatmapGridProps> = ({
   const scale = COLOR_SCALES[color] ?? COLOR_SCALES.all;
   const cellSize = compact ? 'h-2.5 w-2.5 rounded-[2px]' : 'h-3.5 w-3.5 rounded-[3px]';
   const gapSize = compact ? 'gap-[3px]' : 'gap-1';
+
+  if (rangeDays === 'month' && monthData) {
+    return (
+      <div className="w-full space-y-2.5">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setMonthOffset((m) => m - 1)}
+            className="rounded-lg border border-white/[0.08] bg-[#0B0F17] p-1.5 text-slate-300 hover:text-white"
+            aria-label="Previous month"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <span className="text-xs font-semibold text-white">
+            {monthData.label}
+          </span>
+          <button
+            type="button"
+            disabled={monthOffset >= 0}
+            onClick={() => setMonthOffset((m) => m + 1)}
+            className="rounded-lg border border-white/[0.08] bg-[#0B0F17] p-1.5 text-slate-300 hover:text-white disabled:opacity-30"
+            aria-label="Next month"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1.5 text-center text-[10px] text-slate-500">
+          {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+            <div key={i}>{d}</div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-1.5">
+          {monthData.cells.map((cell, idx) => {
+            if (!cell) return <div key={`empty-${idx}`} className="h-9" />;
+            const dayCheckIns = byDate.get(cell.dateKey) ?? [];
+            const level = getIntensityLevel(dayCheckIns);
+            return (
+              <button
+                key={cell.dateKey}
+                type="button"
+                onClick={() => onSelectDay?.(cell.dateKey, dayCheckIns)}
+                className={`flex h-9 flex-col items-center justify-center rounded-xl border text-[11px] font-medium transition active:scale-95 ${scale[level]} ${
+                  level >= 3 ? 'text-slate-950 font-bold' : 'text-slate-200'
+                }`}
+              >
+                {cell.dayNum}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full">

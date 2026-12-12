@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Cloud, ShieldCheck } from 'lucide-react';
+import { BellRing, Cloud, Pause, Play, ShieldCheck, Square, Timer, X } from 'lucide-react';
 import {
   db,
   ensureUserProfile,
@@ -18,12 +18,16 @@ import { SyncModal } from './components/SyncModal';
 import { AuthModal } from './components/AuthModal';
 import { p2pManager } from './sync/p2p';
 import { applyIncomingSyncPayload, decodeSyncInput } from './sync/delta';
+import { getWagerCheckpoints } from './utils/wagerCheckpoints';
 import {
+  dismissNudge,
   getCurrentCloudUser,
+  getIncomingNudges,
   pullFromCloud,
   pushAllToCloud,
   signOutCloud,
   type CloudUser,
+  type IncomingNudge,
 } from './sync/cloud';
 import { isSupabaseConfigured } from './sync/supabaseConfig';
 
@@ -32,13 +36,76 @@ export const App: React.FC = () => {
   const [habitModalOpen, setHabitModalOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [wagerModalOpen, setWagerModalOpen] = useState(false);
+  const [editingWager, setEditingWager] = useState<Wager | null>(null);
   const [syncModalState, setSyncModalState] = useState<{
     open: boolean;
     partnerId?: string;
   }>({ open: false });
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
+  const [nudges, setNudges] = useState<IncomingNudge[]>([]);
+  const [checkpointAlert, setCheckpointAlert] = useState<{
+    key: string;
+    text: string;
+  } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  const [activeTimer, setActiveTimer] = useState<{
+    habitId: string;
+    habitName: string;
+    accumulatedMs: number;
+    startedAt: number | null;
+  } | null>(null);
+  const [timerNow, setTimerNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!activeTimer?.startedAt) return;
+    const id = window.setInterval(() => setTimerNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeTimer?.startedAt]);
+
+  const getTimerElapsedMs = (habitId?: string) => {
+    if (!activeTimer) return 0;
+    if (habitId && activeTimer.habitId !== habitId) return 0;
+    return (
+      activeTimer.accumulatedMs +
+      (activeTimer.startedAt ? Math.max(0, timerNow - activeTimer.startedAt) : 0)
+    );
+  };
+
+  const formatMs = (ms: number) => {
+    const secs = Math.floor(ms / 1000);
+    const m = String(Math.floor(secs / 60)).padStart(2, '0');
+    const s = String(secs % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  };
+
+  const handleToggleTimerForHabit = (habit: Habit) => {
+    if (!activeTimer || activeTimer.habitId !== habit.id) {
+      setTimerNow(Date.now());
+      setActiveTimer({
+        habitId: habit.id,
+        habitName: habit.name,
+        accumulatedMs: 0,
+        startedAt: Date.now(),
+      });
+      return;
+    }
+    if (activeTimer.startedAt) {
+      const elapsed = Math.max(0, Date.now() - activeTimer.startedAt);
+      setActiveTimer({
+        ...activeTimer,
+        accumulatedMs: activeTimer.accumulatedMs + elapsed,
+        startedAt: null,
+      });
+    } else {
+      setTimerNow(Date.now());
+      setActiveTimer({ ...activeTimer, startedAt: Date.now() });
+    }
+  };
+
+  const handleStopGlobalTimer = () => {
+    setActiveTimer(null);
+  };
 
   const profile = useLiveQuery(() => db.profile.toCollection().first(), []);
   const habits = useLiveQuery(() => db.habits.orderBy('createdAt').toArray(), []) ?? [];
@@ -52,6 +119,8 @@ export const App: React.FC = () => {
       try {
         await pushAllToCloud(uid);
         await pullFromCloud(uid);
+        const incoming = await getIncomingNudges(uid);
+        setNudges(incoming);
       } catch {
         // Ignore offline cloud sync errors
       }
@@ -102,6 +171,49 @@ export const App: React.FC = () => {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
+
+  // Check for newly completed Daily/Weekly/Monthly wager checkpoints
+  useEffect(() => {
+    if (!profile) return;
+    const seenKey = 'pact_seen_checkpoints_v1';
+    let seen: string[] = [];
+    try {
+      seen = JSON.parse(localStorage.getItem(seenKey) || '[]') as string[];
+    } catch {
+      seen = [];
+    }
+
+    for (const w of wagers) {
+      if (w.status !== 'active' || !w.settlementInterval || w.settlementInterval === 'end') {
+        continue;
+      }
+      const { completedPeriods } = getWagerCheckpoints(
+        w,
+        checkIns,
+        partners,
+        profile.id
+      );
+      const latest = completedPeriods[0];
+      if (latest && !seen.includes(latest.key)) {
+        const msg =
+          latest.winnerId === 'tie'
+            ? `${w.title} (${latest.label}): Tied ${latest.challengerCount}–${latest.opponentCount}`
+            : `${w.title} (${latest.label}): ${latest.loserName} lost (${latest.challengerCount}–${latest.opponentCount}) · ${w.stakes}`;
+        setCheckpointAlert({ key: latest.key, text: msg });
+        if (
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted'
+        ) {
+          try {
+            new Notification('Pact Wager Checkpoint', { body: msg });
+          } catch {
+            // ignore on unsupported iOS contexts
+          }
+        }
+        break;
+      }
+    }
+  }, [profile?.id, wagers, checkIns, partners]);
 
   // Auto-import #sync=... URL hash when opened from QR scan or shared link
   useEffect(() => {
@@ -179,6 +291,98 @@ export const App: React.FC = () => {
           )}
         </header>
 
+        {/* Global Floating Timer Pill */}
+        {activeTimer && (
+          <div className="mb-3 flex items-center justify-between rounded-full border border-amber-500/35 bg-[#131A26]/95 px-3.5 py-2 shadow-lg backdrop-blur-xl animate-fade-up">
+            <div className="flex items-center gap-2 min-w-0">
+              <Timer className="h-4 w-4 shrink-0 text-amber-400" />
+              <span className="truncate text-xs font-semibold text-white">
+                {activeTimer.habitName}
+              </span>
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-bold text-amber-300">
+                {formatMs(getTimerElapsedMs())}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const h = habits.find((x) => x.id === activeTimer.habitId);
+                  if (h) handleToggleTimerForHabit(h);
+                }}
+                className="rounded-full border border-white/[0.1] bg-[#0B0F17] p-1.5 text-amber-300 hover:text-white"
+                aria-label={activeTimer.startedAt ? 'Pause timer' : 'Resume timer'}
+              >
+                {activeTimer.startedAt ? (
+                  <Pause className="h-3.5 w-3.5" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleStopGlobalTimer}
+                className="rounded-full border border-white/[0.1] bg-[#0B0F17] p-1.5 text-rose-400 hover:text-rose-300"
+                aria-label="Stop timer"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {checkpointAlert && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+            <span className="truncate font-medium">{checkpointAlert.text}</span>
+            <button
+              type="button"
+              onClick={() => {
+                const seenKey = 'pact_seen_checkpoints_v1';
+                let seen: string[] = [];
+                try {
+                  seen = JSON.parse(localStorage.getItem(seenKey) || '[]') as string[];
+                } catch {
+                  seen = [];
+                }
+                localStorage.setItem(
+                  seenKey,
+                  JSON.stringify([...seen, checkpointAlert.key].slice(-50))
+                );
+                setCheckpointAlert(null);
+              }}
+              className="shrink-0 rounded-lg p-1 text-rose-300/70 hover:text-white"
+              aria-label="Dismiss checkpoint alert"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {nudges.map((n) => (
+          <div
+            key={n.id}
+            className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <BellRing className="h-4 w-4 shrink-0 text-amber-400" />
+              <span className="truncate">
+                <strong>{n.fromName}:</strong> {n.message}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                setNudges((prev) => prev.filter((item) => item.id !== n.id));
+                await dismissNudge(n.id);
+              }}
+              className="shrink-0 rounded-lg p-1 text-amber-300/70 hover:text-white"
+              aria-label="Dismiss nudge"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
+
         {banner && (
           <div className="mb-4 rounded-2xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-2.5 text-xs font-medium text-cyan-200">
             {banner}
@@ -186,60 +390,91 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'today' && (
-          <TodayView
-            profile={profile}
-            habits={habits}
-            checkIns={checkIns.filter((c) => c.ownerId === profile.id)}
-            wagers={wagers}
-            onOpenNewHabit={() => {
-              setEditingHabit(null);
-              setHabitModalOpen(true);
-            }}
-            onAfterCheckIn={() => void triggerAutoSync()}
-          />
+          <div key="today" className="animate-fade-up">
+            <TodayView
+              profile={profile}
+              habits={habits.filter((h) => !h.archived)}
+              checkIns={checkIns.filter((c) => c.ownerId === profile.id)}
+              wagers={wagers}
+              activeTimer={activeTimer}
+              timerDisplay={
+                activeTimer ? formatMs(getTimerElapsedMs()) : undefined
+              }
+              onToggleTimer={handleToggleTimerForHabit}
+              onClearTimer={handleStopGlobalTimer}
+              getTimerElapsedMinutes={(habitId) => {
+                const ms = getTimerElapsedMs(habitId);
+                return ms > 0 ? Math.max(1, Math.round(ms / 60000)) : null;
+              }}
+              onOpenNewHabit={() => {
+                setEditingHabit(null);
+                setHabitModalOpen(true);
+              }}
+              onEditHabit={(habit) => {
+                setEditingHabit(habit);
+                setHabitModalOpen(true);
+              }}
+              onAfterCheckIn={() => void triggerAutoSync()}
+            />
+          </div>
         )}
 
         {activeTab === 'heatmaps' && (
-          <HeatmapsView
-            habits={habits}
-            checkIns={checkIns.filter((c) => c.ownerId === profile.id)}
-            wagers={wagers}
-            onNewHabit={() => {
-              setEditingHabit(null);
-              setHabitModalOpen(true);
-            }}
-            onEditHabit={(habit) => {
-              setEditingHabit(habit);
-              setHabitModalOpen(true);
-            }}
-          />
+          <div key="heatmaps" className="animate-fade-up">
+            <HeatmapsView
+              habits={habits}
+              checkIns={checkIns.filter((c) => c.ownerId === profile.id)}
+              wagers={wagers}
+              profileId={profile.id}
+              onNewHabit={() => {
+                setEditingHabit(null);
+                setHabitModalOpen(true);
+              }}
+              onEditHabit={(habit) => {
+                setEditingHabit(habit);
+                setHabitModalOpen(true);
+              }}
+              onAfterMutate={() => void triggerAutoSync()}
+            />
+          </div>
         )}
 
         {activeTab === 'wagers' && (
-          <WagersView
-            profile={profile}
-            wagers={wagers}
-            checkIns={checkIns}
-            partners={partners}
-            onNewWager={() => setWagerModalOpen(true)}
-          />
+          <div key="wagers" className="animate-fade-up">
+            <WagersView
+              profile={profile}
+              wagers={wagers}
+              checkIns={checkIns}
+              partners={partners}
+              onNewWager={() => {
+                setEditingWager(null);
+                setWagerModalOpen(true);
+              }}
+              onEditWager={(wager) => {
+                setEditingWager(wager);
+                setWagerModalOpen(true);
+              }}
+            />
+          </div>
         )}
 
         {activeTab === 'squad' && (
-          <SquadView
-            profile={profile}
-            partners={partners}
-            cloudUser={cloudUser}
-            onOpenSync={(partnerId) =>
-              setSyncModalState({ open: true, partnerId })
-            }
-            onOpenAuth={() => setAuthModalOpen(true)}
-            onCloudSyncNow={() => triggerAutoSync()}
-            onCloudSignOut={async () => {
-              await signOutCloud();
-              setCloudUser(null);
-            }}
-          />
+          <div key="squad" className="animate-fade-up">
+            <SquadView
+              profile={profile}
+              partners={partners}
+              cloudUser={cloudUser}
+              onOpenSync={(partnerId) =>
+                setSyncModalState({ open: true, partnerId })
+              }
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onCloudSyncNow={() => triggerAutoSync()}
+              onCloudSignOut={async () => {
+                await signOutCloud();
+                setCloudUser(null);
+              }}
+            />
+          </div>
         )}
       </div>
 
@@ -265,8 +500,12 @@ export const App: React.FC = () => {
           profile={profile}
           habits={habits}
           partners={partners}
+          initialWager={editingWager}
           onSave={handleSaveWager}
-          onClose={() => setWagerModalOpen(false)}
+          onClose={() => {
+            setWagerModalOpen(false);
+            setEditingWager(null);
+          }}
         />
       )}
 

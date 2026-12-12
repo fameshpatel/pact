@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Edit3, Flame, MapPin, Plus, ShieldCheck, Swords, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Calendar, Edit3, Flame, MapPin, Plus, ShieldCheck, Swords, Trash2 } from 'lucide-react';
 import type { CheckIn, Habit, HabitColor, Wager } from '../types';
 import { HeatmapGrid } from './HeatmapGrid';
 import { DayDetailDrawer } from './DayDetailDrawer';
 import { StatsPanel } from './StatsPanel';
+import { ConfirmModal } from './ConfirmModal';
 import { calculateStreak } from '../utils/dates';
-import { deleteHabitEverywhere } from '../db/database';
+import { deleteHabitEverywhere, toggleArchiveHabit } from '../db/database';
 
 const PILL_DOTS: Record<HabitColor, string> = {
   emerald: 'bg-emerald-400',
@@ -33,24 +34,35 @@ interface HeatmapsViewProps {
   habits: Habit[];
   checkIns: CheckIn[];
   wagers?: Wager[];
+  profileId?: string;
   onNewHabit: () => void;
   onEditHabit: (habit: Habit) => void;
+  onAfterMutate?: () => void;
 }
 
 export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
   habits,
   checkIns,
   wagers = [],
+  profileId,
   onNewHabit,
   onEditHabit,
+  onAfterMutate,
 }) => {
   const [selectedHabitId, setSelectedHabitId] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'heatmap' | 'stats'>('heatmap');
-  const [rangeDays, setRangeDays] = useState<90 | 365>(90);
-  const [drawerData, setDrawerData] = useState<{
-    dateKey: string | null;
-    items: CheckIn[];
-  }>({ dateKey: null, items: [] });
+  const [rangeDays, setRangeDays] = useState<'month' | 90 | 365>('month');
+  const [drawerDateKey, setDrawerDateKey] = useState<string | null>(null);
+  const [confirmDeleteHabit, setConfirmDeleteHabit] = useState<Habit | null>(null);
+
+  const activeHabits = useMemo(
+    () => habits.filter((h) => !h.archived),
+    [habits]
+  );
+  const archivedHabits = useMemo(
+    () => habits.filter((h) => Boolean(h.archived)),
+    [habits]
+  );
 
   const selectedHabit = useMemo(
     () => habits.find((h) => h.id === selectedHabitId) ?? null,
@@ -121,6 +133,17 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
             <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#131A26] p-1 text-xs">
               <button
                 type="button"
+                onClick={() => setRangeDays('month')}
+                className={`rounded-lg px-2 py-1 font-medium transition ${
+                  rangeDays === 'month'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Mo
+              </button>
+              <button
+                type="button"
                 onClick={() => setRangeDays(90)}
                 className={`rounded-lg px-2 py-1 font-medium transition ${
                   rangeDays === 90
@@ -139,7 +162,7 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                365d
+                1Y
               </button>
             </div>
           )}
@@ -202,9 +225,7 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
             checkIns={filteredCheckIns}
             rangeDays={rangeDays}
             color={selectedHabit?.color ?? 'all'}
-            onSelectDay={(dateKey, items) =>
-              setDrawerData({ dateKey, items })
-            }
+            onSelectDay={(dateKey) => setDrawerDateKey(dateKey)}
           />
 
           {/* Stats Row */}
@@ -274,24 +295,29 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
           </button>
         </div>
 
-        {habits.length === 0 ? (
+        {activeHabits.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-white/[0.08] bg-[#131A26]/50 p-5 text-center text-xs text-slate-400">
-            No habits yet. Tap &ldquo;New Habit&rdquo; to set up a habit and optional GPS geofence.
+            No active habits yet. Tap &ldquo;New Habit&rdquo; to set up a habit and optional GPS geofence.
           </div>
         ) : (
           <div className="space-y-2.5">
-            {habits.map((habit) => (
+            {activeHabits.map((habit) => (
               <div
                 key={habit.id}
-                className="flex items-center justify-between rounded-2xl border border-white/[0.08] bg-[#131A26] p-3.5"
+                className="flex items-center justify-between rounded-2xl border border-white/[0.08] bg-[#131A26] p-3.5 transition hover:border-white/[0.14]"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B0F17] text-lg">
                     {habit.icon}
                   </span>
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-white">
-                      {habit.name}
+                    <div className="flex items-center gap-1.5 truncate text-sm font-semibold text-white">
+                      <span className="truncate">{habit.name}</span>
+                      {habit.isPrivate && (
+                        <span className="rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[9px] text-violet-300">
+                          Private
+                        </span>
+                      )}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
                       <span>{habit.weeklyGoal}x/wk</span>
@@ -316,8 +342,68 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDeleteHabit(habit)}
+                    onClick={async () => {
+                      await toggleArchiveHabit(habit.id, true);
+                      onAfterMutate?.();
+                    }}
+                    className="rounded-lg border border-white/[0.08] bg-[#0B0F17] p-2 text-slate-400 hover:text-amber-300"
+                    aria-label={`Archive ${habit.name}`}
+                    title="Archive habit"
+                  >
+                    <Archive className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteHabit(habit)}
                     className="rounded-lg border border-white/[0.08] bg-[#0B0F17] p-2 text-slate-400 hover:text-rose-400"
+                    aria-label={`Delete ${habit.name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Archived Habits (Private & Shared) */}
+        {archivedHabits.length > 0 && (
+          <div className="space-y-2 pt-2">
+            <h3 className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Archived Habits ({archivedHabits.length})
+            </h3>
+            {archivedHabits.map((habit) => (
+              <div
+                key={habit.id}
+                className="flex items-center justify-between rounded-2xl border border-white/[0.05] bg-[#131A26]/60 p-3 opacity-80"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-base">{habit.icon}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 truncate text-xs font-semibold text-slate-200">
+                      <span className="truncate">{habit.name}</span>
+                      <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[9px] text-slate-400">
+                        {habit.isPrivate ? 'Private' : 'Shared'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await toggleArchiveHabit(habit.id, false);
+                      onAfterMutate?.();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                  >
+                    <ArchiveRestore className="h-3 w-3" />
+                    Unarchive
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteHabit(habit)}
+                    className="rounded-lg border border-white/[0.08] p-1.5 text-slate-500 hover:text-rose-400"
                     aria-label={`Delete ${habit.name}`}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -330,10 +416,29 @@ export const HeatmapsView: React.FC<HeatmapsViewProps> = ({
       </div>
 
       <DayDetailDrawer
-        dateKey={drawerData.dateKey}
-        checkIns={drawerData.items}
-        onClose={() => setDrawerData({ dateKey: null, items: [] })}
+        dateKey={drawerDateKey}
+        checkIns={
+          drawerDateKey
+            ? filteredCheckIns.filter((c) => c.dateKey === drawerDateKey)
+            : []
+        }
+        habits={habits}
+        profileId={profileId}
+        onMutated={onAfterMutate}
+        onClose={() => setDrawerDateKey(null)}
       />
+
+      {confirmDeleteHabit && (
+        <ConfirmModal
+          title={`Delete "${confirmDeleteHabit.name}"?`}
+          message="This removes the habit from Today and Heatmaps. You can restore it anytime from Squad → Recently Deleted."
+          onConfirm={async () => {
+            await handleDeleteHabit(confirmDeleteHabit);
+            setConfirmDeleteHabit(null);
+          }}
+          onCancel={() => setConfirmDeleteHabit(null)}
+        />
+      )}
     </div>
   );
 };

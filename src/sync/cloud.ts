@@ -1,4 +1,4 @@
-import { db, ensureUserProfile } from '../db/database';
+import { computeLocalWagerCount, db, ensureUserProfile } from '../db/database';
 import type { CheckIn, Habit, Partner, PartnerHabitSummary, Wager } from '../types';
 import { addDays, calculateStreak, toDateKey } from '../utils/dates';
 import { getSupabaseClient } from './supabaseConfig';
@@ -12,6 +12,13 @@ export interface FriendRequest {
   requesterId: string;
   name: string;
   avatarEmoji: string;
+  createdAt: string;
+}
+
+export interface IncomingNudge {
+  id: string;
+  fromName: string;
+  message: string;
   createdAt: string;
 }
 
@@ -163,8 +170,21 @@ export async function pushAllToCloud(userId: string): Promise<void> {
     (w) => w.challengerId === userId || w.opponentId === userId
   );
   if (myWagers.length > 0) {
+    const updatedWagers = await Promise.all(
+      myWagers.map(async (w) => {
+        const myCount = await computeLocalWagerCount(w, userId);
+        return {
+          ...w,
+          participantCounts: {
+            ...(w.participantCounts ?? {}),
+            [userId]: myCount,
+          },
+        };
+      })
+    );
+    await db.wagers.bulkPut(updatedWagers);
     await supabase.from('pact_wagers').upsert(
-      myWagers.map((w) => ({
+      updatedWagers.map((w) => ({
         id: w.id,
         challenger_id: w.challengerId,
         opponent_id: w.opponentId,
@@ -214,13 +234,27 @@ export async function pullFromCloud(userId: string): Promise<void> {
     await db.checkIns.bulkPut(ciRows.map((r) => r.data as CheckIn));
   }
 
-  // 4. Wagers (as challenger or opponent)
-  const { data: wagerRows } = await supabase
+  // 4. Wagers (as challenger or opponent) + remove wagers deleted in cloud
+  const { data: wagerRows, error: wagerErr } = await supabase
     .from('pact_wagers')
     .select('data')
     .or(`challenger_id.eq.${userId},opponent_id.eq.${userId}`);
-  if (wagerRows && wagerRows.length > 0) {
-    await db.wagers.bulkPut(wagerRows.map((r) => r.data as Wager));
+  if (!wagerErr && wagerRows) {
+    const cloudWagers = wagerRows.map((r) => r.data as Wager);
+    const cloudIds = new Set(cloudWagers.map((w) => w.id));
+    if (cloudWagers.length > 0) {
+      await db.wagers.bulkPut(cloudWagers);
+    }
+    const localWagers = await db.wagers.toArray();
+    for (const lw of localWagers) {
+      if (
+        !lw.id.startsWith('demo-') &&
+        (lw.challengerId === userId || lw.opponentId === userId) &&
+        !cloudIds.has(lw.id)
+      ) {
+        await db.wagers.delete(lw.id);
+      }
+    }
   }
 
   // 5. Accepted partners + their recent check-ins
@@ -425,4 +459,50 @@ export async function approvePartnerCheckIn(
     });
     await db.partners.update(partnerId, { recentCheckIns: updated });
   }
+}
+
+export async function sendPartnerNudge(
+  myUserId: string,
+  myName: string,
+  partnerId: string,
+  message = "Don't forget to log today's habit!"
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Sign in to Cloud Sync to send nudges.');
+
+  const { error } = await supabase.from('pact_nudges').insert({
+    id: `nudge-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    from_id: myUserId,
+    from_name: myName || 'Partner',
+    to_id: partnerId,
+    message,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function getIncomingNudges(
+  myUserId: string
+): Promise<IncomingNudge[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+
+  const { data } = await supabase
+    .from('pact_nudges')
+    .select('id, from_name, message, created_at')
+    .eq('to_id', myUserId)
+    .order('created_at', { ascending: false })
+    .limit(5);
+
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    fromName: (row.from_name as string) || 'Partner',
+    message: row.message as string,
+    createdAt: row.created_at as string,
+  }));
+}
+
+export async function dismissNudge(nudgeId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  await supabase.from('pact_nudges').delete().eq('id', nudgeId);
 }
