@@ -311,16 +311,21 @@ export async function linkPartnerByAccountId(
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase is not configured.');
 
-  const trimmed = partnerUserId.trim();
-  if (!trimmed || trimmed === myUserId) {
-    throw new Error('Enter a valid partner Account ID.');
+  const trimmed = partnerUserId.replace(/^id:\s*/i, '').trim();
+  const uuidRegex =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuidRegex.test(trimmed)) {
+    throw new Error('Invalid Account ID format. Paste the full UUID.');
+  }
+  if (trimmed === myUserId) {
+    throw new Error('You cannot add your own Account ID.');
   }
 
   const { data: profiles, error: profErr } = await supabase.rpc(
     'lookup_profile_by_id',
     { target_id: trimmed }
   );
-  if (profErr) throw profErr;
+  if (profErr) throw new Error(profErr.message);
 
   const targetProfile = Array.isArray(profiles) ? profiles[0] : profiles;
   if (!targetProfile) {
@@ -329,7 +334,7 @@ export async function linkPartnerByAccountId(
 
   const { data: existing } = await supabase
     .from('pact_partners')
-    .select('status')
+    .select('user_id, status')
     .or(
       `and(user_id.eq.${myUserId},partner_id.eq.${trimmed}),and(user_id.eq.${trimmed},partner_id.eq.${myUserId})`
     )
@@ -340,6 +345,10 @@ export async function linkPartnerByAccountId(
     return (targetProfile.name as string) || 'Partner';
   }
   if (existing?.status === 'pending') {
+    if (existing.user_id === trimmed) {
+      await acceptFriendRequest(myUserId, trimmed);
+      return (targetProfile.name as string) || 'Partner';
+    }
     throw new Error('Friend request already pending.');
   }
 
@@ -348,7 +357,7 @@ export async function linkPartnerByAccountId(
     partner_id: trimmed,
     status: 'pending',
   });
-  if (linkErr) throw linkErr;
+  if (linkErr) throw new Error(linkErr.message);
 
   return (targetProfile.name as string) || 'Partner';
 }

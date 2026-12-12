@@ -149,7 +149,13 @@ export const SquadView: React.FC<SquadViewProps> = ({
       setPartnerIdInput('');
       setCloudMsg(`Friend request sent to ${partnerName}!`);
     } catch (err) {
-      setCloudMsg(err instanceof Error ? err.message : 'Could not link partner.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'Could not link partner.';
+      setCloudMsg(msg);
     }
     window.setTimeout(() => setCloudMsg(null), 3500);
   };
